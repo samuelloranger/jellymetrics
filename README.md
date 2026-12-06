@@ -24,6 +24,10 @@ one persistent `/data` volume. All scheduled jobs run inside the Go process.
 - `docs/api-contract.md` — HTTP/DTO contract for frontend and backend lanes.
 - `docs/data-model.md` — SQLite schema and semantics.
 - `docs/design-system.md` — visual and interaction rules.
+- `docs/wave1-contracts.md` — shared Go module and store boundary.
+- `docs/analytics-rules.md` — play, watch-time, range, and peak-hour semantics.
+- `docs/quality-rules.md` — versioned read-only quality rules.
+- `docs/deployment.md` — production, backup, and recovery runbook.
 - `docs/implementation-plan.md` — waves, ownership, and acceptance gates.
 
 ## Local commands
