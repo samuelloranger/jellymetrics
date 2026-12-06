@@ -3,7 +3,7 @@
 # JellyMetrics ships as one distroless container: the Svelte app is embedded in
 # the Go binary, and /data is the only writable path. See docs/deployment.md.
 
-FROM oven/bun:1 AS web
+FROM --platform=$BUILDPLATFORM oven/bun:1 AS web
 WORKDIR /src/web
 # Copy the lockfile with the manifest first so dependency layers cache.
 COPY web/package.json web/bun.lock ./
@@ -12,7 +12,12 @@ COPY web/ ./
 # verify-build fails the image if /api or image-proxy paths enter the precache.
 RUN bun run build
 
-FROM golang:1.27.4 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.4 AS build
+# BuildKit sets these for each target platform; the build stages stay on the
+# runner's native arch and the static binary is cross-compiled here. That keeps
+# the arm64 half of a multi-arch publish out of QEMU.
+ARG TARGETOS
+ARG TARGETARCH
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -21,7 +26,7 @@ COPY --from=web /src/web/dist ./web/dist
 # Created here so the final stage can copy it with nonroot ownership.
 RUN mkdir -p /out/data
 ARG VERSION=dev
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
       -ldflags "-s -w -X main.version=${VERSION}" \
       -o /out/jellymetrics ./cmd/server
 

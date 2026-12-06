@@ -23,6 +23,24 @@ docker compose run --rm jellymetrics healthcheck
 Build with `make image VERSION=1.0.0`; the version is printed in the startup log
 line (`"version"`), and `/healthz` stays the contract's `{"status":"ok"}`.
 
+CI publishes the container to GitHub Container Registry. Pushes to `main`
+produce `ghcr.io/samuelloranger/jellymetrics:edge` and a `sha-<commit>` tag; a
+`v*` tag adds `1.2.3` and `1.2` tags and moves `latest`. Images are multi-arch
+(`linux/amd64`, `linux/arm64`). Deploy by pulling the tag and keeping the same
+`/data` volume:
+
+```sh
+docker pull ghcr.io/samuelloranger/jellymetrics:latest
+docker compose up -d
+```
+
+The GHCR package is private with the repository. A host that pulls it needs a
+GitHub token with `read:packages`:
+
+```sh
+echo "$GHCR_TOKEN" | docker login ghcr.io -u <github-user> --password-stdin
+```
+
 ## Network and trust boundary
 
 - Bind the app to the LAN, Tailscale, or a private reverse proxy only.
