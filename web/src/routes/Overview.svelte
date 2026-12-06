@@ -1,0 +1,218 @@
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import { api } from '$lib/api'
+  import { describeError } from '$lib/errors'
+  import {
+    formatCount,
+    formatDateTime,
+    formatDay,
+    formatWatchTime,
+    rangeLabel,
+  } from '$lib/format'
+  import type { OverviewResponse, Range } from '$lib/types'
+  import MetricStrip from '$components/MetricStrip.svelte'
+  import Panel from '$components/Panel.svelte'
+  import PageState from '$components/PageState.svelte'
+  import RangeSwitch from '$components/RangeSwitch.svelte'
+  import CoverageNote from '$components/CoverageNote.svelte'
+  import PodiumList from '$components/PodiumList.svelte'
+  import ActivityList from '$components/ActivityList.svelte'
+  import Icon from '$components/Icon.svelte'
+  import { handleRouteClick } from '$lib/router'
+
+  let range = $state<Range>('7d')
+  let status = $state<'loading' | 'ready' | 'error'>('loading')
+  let data = $state<OverviewResponse | null>(null)
+  let failure = $state<unknown>(null)
+  let requestId = 0
+
+  async function load(): Promise<void> {
+    const id = ++requestId
+    status = 'loading'
+    try {
+      const next = await api.overview(range)
+      if (id !== requestId) return
+      data = next
+      status = 'ready'
+    } catch (error) {
+      if (id !== requestId) return
+      failure = error
+      status = 'error'
+    }
+  }
+
+  onMount(() => {
+    void load()
+  })
+
+  function changeRange(next: Range): void {
+    if (next === range) return
+    range = next
+    void load()
+  }
+
+  const errorCopy = $derived(describeError(failure))
+  const polledAt = $derived(data?.freshness.activity_polled_at)
+  const stale = $derived.by(() => {
+    if (!polledAt) return false
+    const polled = Date.parse(polledAt)
+    return Number.isFinite(polled) && Date.now() - polled > 20 * 60 * 1000
+  })
+  const tracked = $derived(data?.coverage.watch_time_status === 'tracked')
+  const partial = $derived(data?.coverage.watch_time_status === 'partial')
+  const coverageHint = $derived(
+    data?.coverage.history_from
+      ? `History since ${formatDay(data.coverage.history_from)}`
+      : 'History coverage pending',
+  )
+
+  const watchCaption = $derived.by(() => {
+    if (!data) return ''
+    if (data.coverage.watch_time_status === 'not_tracked') return 'Not tracked yet — never estimated'
+    const base = data.freshness.live_tracking_started_at
+      ? `Observed live since ${formatDay(data.freshness.live_tracking_started_at)}`
+      : 'Observed from live session samples'
+    return data.coverage.watch_time_status === 'partial' ? `${base}; partial` : base
+  })
+</script>
+
+<div class="flex flex-col gap-3 md:mt-1 md:flex-row md:items-center md:justify-between">
+  <RangeSwitch value={range} onchange={changeRange} />
+  <div class="flex items-center justify-between gap-3 md:justify-end">
+    <p class="text-[12px] text-faint">{coverageHint}</p>
+    <button
+      type="button"
+      class="inline-flex min-h-11 shrink-0 items-center rounded-full bg-base-content px-4 text-[13px] font-semibold text-base-100 disabled:opacity-60 md:min-h-9"
+      disabled={status === 'loading'}
+      onclick={() => void load()}
+    >
+      {status === 'loading' ? 'Refreshing…' : 'Refresh'}
+    </button>
+  </div>
+</div>
+
+{#if status === 'loading' && !data}
+  <div class="mt-4">
+    <PageState
+      kind="loading"
+      title="Loading the overview"
+      body="Reading plays, coverage, and the latest activity."
+    />
+  </div>
+{:else if status === 'error'}
+  <div class="mt-4">
+    <PageState
+      kind="error"
+      title={errorCopy.title}
+      body={errorCopy.body}
+      onretry={() => void load()}
+    />
+  </div>
+{:else if data}
+  <div class="mt-4 space-y-[14px]" aria-busy={status === 'loading'}>
+    {#if stale}
+      <p class="rounded-2xl bg-surface px-4 py-3 text-[12px] text-muted" role="status">
+        Activity was last polled {formatDateTime(polledAt)}. Numbers may be stale until the next poll.
+      </p>
+    {/if}
+
+    <MetricStrip
+      label={`${rangeLabel(data.range)} summary`}
+      metrics={[
+        {
+          label: 'Watch time',
+          value: tracked || partial ? formatWatchTime(data.metrics.observed_watch_seconds) : '—',
+          caption: watchCaption,
+        },
+        {
+          label: 'Plays',
+          value: formatCount(data.metrics.plays),
+          caption: rangeLabel(data.range),
+        },
+        {
+          label: 'Active viewers',
+          value: formatCount(data.metrics.active_viewers),
+          caption: 'Playing right now',
+        },
+      ]}
+    />
+
+    <div class="grid grid-cols-1 gap-[14px] lg:grid-cols-[minmax(0,1fr)_330px] lg:items-start">
+      <div class="grid min-w-0 gap-[14px]">
+        <Panel title="Recent activity" description="Latest plays across the server">
+          {#snippet actions()}
+            <a
+              href="/activity"
+              data-route
+              onclick={handleRouteClick}
+              class="inline-flex min-h-11 min-w-11 items-center justify-center text-[12px] text-muted hover:text-ink md:min-h-0 md:min-w-0"
+            >
+              View all
+            </a>
+          {/snippet}
+          <ActivityList items={data.recent_activity.slice(0, 6)} />
+        </Panel>
+
+        <Panel title="Data coverage" description="What this range can honestly say">
+          <CoverageNote coverage={data.coverage} />
+          <p class="mt-3 text-[11px] leading-relaxed text-faint">
+            Generated {formatDateTime(data.generated_at)}
+            {#if data.freshness.activity_polled_at}
+              · activity polled {formatDateTime(data.freshness.activity_polled_at)}
+            {/if}
+            {#if data.freshness.catalog_synced_at}
+              · catalog synced {formatDateTime(data.freshness.catalog_synced_at)}
+            {/if}
+          </p>
+          {#if data.freshness.history_import_status === 'running'}
+            <p class="mt-1 text-[11px] text-muted">
+              History import is running; counts rise as it catches up.
+            </p>
+          {:else if data.freshness.history_import_status === 'failed'}
+            <p class="mt-1 text-[11px] text-muted">
+              History import failed. See Settings for the last error.
+            </p>
+          {/if}
+        </Panel>
+      </div>
+
+      <div class="grid min-w-0 gap-[14px]">
+        <Panel title="Watch podium" description="Ranked by plays · time where observed">
+          {#snippet actions()}
+            <a
+              href="/insights"
+              data-route
+              onclick={handleRouteClick}
+              class="inline-flex min-h-11 min-w-11 items-center justify-center text-[12px] text-muted hover:text-ink md:min-h-0 md:min-w-0"
+            >
+              Details
+            </a>
+          {/snippet}
+          <PodiumList entries={data.podium} coverage={data.coverage} limit={5} />
+        </Panel>
+
+        <Panel>
+          <h2 class="text-[16px] font-semibold text-ink">Quality review</h2>
+          <p class="mt-2 text-[23px] font-medium leading-none tracking-tight tabular">
+            {formatCount(data.quality.open_count)}
+            <span class="ml-1 text-[13px] font-normal text-muted">
+              {data.quality.open_count === 1 ? 'file to review' : 'files to review'}
+            </span>
+          </p>
+          <p class="mt-1.5 text-[12px] leading-relaxed text-muted">
+            Low resolution or bitrate for their format. A shortlist for a human, never a verdict.
+          </p>
+          <a
+            href="/quality"
+            data-route
+            onclick={handleRouteClick}
+            class="mt-4 inline-flex min-h-11 items-center gap-1 rounded-full border border-rule px-4 text-[13px] font-semibold text-ink hover:bg-raised"
+          >
+            Review
+            <Icon name="chevron" class="size-4" />
+          </a>
+        </Panel>
+      </div>
+    </div>
+  </div>
+{/if}
