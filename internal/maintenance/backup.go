@@ -37,7 +37,7 @@ func BackupJob(database *store.Store, dataDir string, now func() time.Time, logg
 		Interval: BackupInterval,
 		Timeout:  backupTimeout,
 		Run: func(ctx context.Context) error {
-			path, err := RunBackup(ctx, database, dataDir, now)
+			path, err := RunBackup(ctx, database, dataDir, now, logger)
 			if err != nil {
 				return err
 			}
@@ -49,7 +49,7 @@ func BackupJob(database *store.Store, dataDir string, now func() time.Time, logg
 
 // RunBackup writes one verified backup and prunes older copies beyond the
 // retention count. A backup is only reported after VerifyBackup opens it.
-func RunBackup(ctx context.Context, database *store.Store, dataDir string, now func() time.Time) (string, error) {
+func RunBackup(ctx context.Context, database *store.Store, dataDir string, now func() time.Time, logger *slog.Logger) (string, error) {
 	dir := filepath.Join(dataDir, BackupDirName)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", fmt.Errorf("maintenance: create backup directory: %w", err)
@@ -74,8 +74,14 @@ func RunBackup(ctx context.Context, database *store.Store, dataDir string, now f
 		return "", fmt.Errorf("maintenance: verify backup: %w", err)
 	}
 	if err := prune(dir, BackupRetention); err != nil {
-		// The new backup is good; failing to prune is a warning, not a lost run.
-		return dest, fmt.Errorf("maintenance: prune old backups: %w", err)
+		// The new backup is verified. A prune problem (for example a read-only
+		// backup mount) leaves an extra copy behind; it must not mark a good
+		// run as failed.
+		if logger == nil {
+			logger = slog.Default()
+		}
+		logger.Warn("could not prune old backups",
+			slog.String("error", err.Error()), slog.String("path", dest))
 	}
 	return dest, nil
 }

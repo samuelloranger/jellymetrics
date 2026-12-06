@@ -25,9 +25,12 @@ type ReportsService interface {
 	Quality(ctx context.Context, cursor string) (analytics.QualityPage, error)
 }
 
-// SyncService runs and reads catalog sync through the shared job runner.
+// SyncService starts and reads catalog sync through the shared job runner.
+// Trigger is non-blocking: the handler answers "running" and the client polls
+// /sync/status, so a library that takes minutes cannot outlive the server's
+// write timeout.
 type SyncService interface {
-	RunNow(ctx context.Context, jobType string) (ports.JobRun, error)
+	Trigger(ctx context.Context, jobType string) (ports.JobRun, error)
 	ListJobRuns(ctx context.Context, jobType string, limit int) ([]ports.JobRun, error)
 }
 

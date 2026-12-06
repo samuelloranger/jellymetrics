@@ -83,7 +83,7 @@ type fakeSync struct {
 	calls   int
 }
 
-func (f *fakeSync) RunNow(context.Context, string) (ports.JobRun, error) {
+func (f *fakeSync) Trigger(context.Context, string) (ports.JobRun, error) {
 	f.calls++
 	return f.run, f.runErr
 }
@@ -422,7 +422,7 @@ func TestReportsNotConfigured(t *testing.T) {
 func TestActivityQueryParsing(t *testing.T) {
 	from := "2026-12-01T00:00:00Z"
 	to := "2026-12-02T00:00:00Z"
-	cursor := analytics.EncodeCursor(2)
+	cursor := analytics.EncodeActivityCursor(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC), "row-2")
 	reports := &fakeReports{}
 	ts := newTestServer(t, func(deps *Deps) { deps.Reports = reports })
 

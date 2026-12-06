@@ -234,11 +234,16 @@ func TestPeakHoursFillsGridWhenStoreIsEmpty(t *testing.T) {
 func TestActivityPagination(t *testing.T) {
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	store := newServiceTestStore(now)
-	store.activity = []ActivityRow{{ID: "1"}, {ID: "2"}, {ID: "3"}}
+	// The store returns rows newest-first, the order the cursor keyset assumes.
+	store.activity = []ActivityRow{
+		{ID: "row-c", OccurredAt: now},
+		{ID: "row-b", OccurredAt: now.Add(-time.Minute)},
+		{ID: "row-a", OccurredAt: now.Add(-2 * time.Minute)},
+	}
 	service := newTestService(store, now)
 
 	first, err := service.Activity(context.Background(), ActivityQuery{
-		From: now.Add(-time.Hour), To: now, Limit: 2,
+		From: now.Add(-time.Hour), To: now.Add(time.Second), Limit: 2,
 	})
 	if err != nil {
 		t.Fatalf("Activity page 1: %v", err)
@@ -248,13 +253,50 @@ func TestActivityPagination(t *testing.T) {
 	}
 
 	second, err := service.Activity(context.Background(), ActivityQuery{
-		From: now.Add(-time.Hour), To: now, Limit: 2, Cursor: first.NextCursor,
+		From: now.Add(-time.Hour), To: now.Add(time.Second), Limit: 2, Cursor: first.NextCursor,
 	})
 	if err != nil {
 		t.Fatalf("Activity page 2: %v", err)
 	}
-	if len(second.Items) != 1 || second.NextCursor != "" || second.Items[0].ID != "3" {
+	if len(second.Items) != 1 || second.NextCursor != "" || second.Items[0].ID != "row-a" {
 		t.Fatalf("page 2 = %#v", second)
+	}
+}
+
+// TestActivityPaginationSurvivesInserts is the reason the cursor is a keyset:
+// a live sample inserted above the cursor between page loads must not shift
+// page 2 into repeating a row or skipping one.
+func TestActivityPaginationSurvivesInserts(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	store := newServiceTestStore(now)
+	store.activity = []ActivityRow{
+		{ID: "row-d", OccurredAt: now},
+		{ID: "row-c", OccurredAt: now.Add(-time.Minute)},
+		{ID: "row-b", OccurredAt: now.Add(-2 * time.Minute)},
+		{ID: "row-a", OccurredAt: now.Add(-3 * time.Minute)},
+	}
+	service := newTestService(store, now)
+	query := ActivityQuery{From: now.Add(-time.Hour), To: now.Add(time.Second), Limit: 2}
+
+	first, err := service.Activity(context.Background(), query)
+	if err != nil {
+		t.Fatalf("page 1: %v", err)
+	}
+
+	// A new play arrives at the top of the list between the two requests.
+	store.activity = append([]ActivityRow{{ID: "row-inserted", OccurredAt: now.Add(time.Second)}}, store.activity...)
+
+	query.Cursor = first.NextCursor
+	second, err := service.Activity(context.Background(), query)
+	if err != nil {
+		t.Fatalf("page 2: %v", err)
+	}
+	var ids []string
+	for _, row := range second.Items {
+		ids = append(ids, row.ID)
+	}
+	if len(ids) != 2 || ids[0] != "row-b" || ids[1] != "row-a" {
+		t.Fatalf("page 2 ids = %v, want [row-b row-a]", ids)
 	}
 }
 

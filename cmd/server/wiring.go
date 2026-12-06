@@ -261,14 +261,15 @@ func (s imageSource) UserImage(ctx context.Context, userID string) (jellyfin.Ima
 	return client.UserImage(ctx, userID)
 }
 
-// RunNow starts a job through the running schedule. Before setup it reports
-// ErrNotConfigured so the sync route answers 503 instead of a 500.
-func (w *ingestionWiring) RunNow(ctx context.Context, jobType string) (ports.JobRun, error) {
+// Trigger launches a job through the running schedule without waiting for it.
+// Before setup it reports ErrNotConfigured so the sync route answers 503
+// instead of a 500.
+func (w *ingestionWiring) Trigger(ctx context.Context, jobType string) (ports.JobRun, error) {
 	runner := w.Runner()
 	if runner == nil {
 		return ports.JobRun{}, httpapi.ErrNotConfigured
 	}
-	return runner.RunNow(ctx, jobType)
+	return runner.Trigger(ctx, jobType)
 }
 
 // ListJobRuns reads recent runs for one job type from the store.

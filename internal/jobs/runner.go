@@ -280,6 +280,44 @@ func (r *Runner) RunNow(ctx context.Context, jobType string) (ports.JobRun, erro
 	return r.execute(ctx, st, run), nil
 }
 
+// Trigger launches a job immediately and returns as soon as its run row exists,
+// without waiting for the work to finish. The returned run is the caller's
+// handle: its status is "running" while a detached goroutine performs the job,
+// and /sync/status reports the final outcome. An in-flight run of the same job
+// is returned instead of starting a second one.
+func (r *Runner) Trigger(ctx context.Context, jobType string) (ports.JobRun, error) {
+	st, err := r.state(jobType)
+	if err != nil {
+		return ports.JobRun{}, err
+	}
+	if run, ok := r.inflight(st); ok {
+		return run, nil
+	}
+	if !st.runMu.TryLock() {
+		if run, ok := r.inflight(st); ok {
+			return run, nil
+		}
+		return ports.JobRun{}, fmt.Errorf("jobs: %q is already running", jobType)
+	}
+
+	run, err := r.Store.StartJob(ctx, jobType, r.now())
+	if err != nil {
+		st.runMu.Unlock()
+		return ports.JobRun{}, fmt.Errorf("jobs: start %q: %w", jobType, err)
+	}
+	st.mu.Lock()
+	st.inflight = &run
+	st.mu.Unlock()
+
+	go func() {
+		// The goroutine owns the run lock until execute finishes; a second
+		// Trigger during this window returns the in-flight run above.
+		defer st.runMu.Unlock()
+		r.execute(ctx, st, run)
+	}()
+	return run, nil
+}
+
 // execute performs the run, records the outcome and mirrors the attempt time.
 func (r *Runner) execute(ctx context.Context, st *jobState, run ports.JobRun) ports.JobRun {
 	st.mu.Lock()

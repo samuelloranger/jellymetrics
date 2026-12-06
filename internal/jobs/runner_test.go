@@ -264,6 +264,65 @@ func TestRunNowSkipsOverlappingRun(t *testing.T) {
 	}
 }
 
+// TestTriggerReturnsRunningWithoutWaiting proves the manual sync route does not
+// hold the HTTP response open for the whole job: Start hands back the run row
+// while the work continues, and a second Start joins that run.
+func TestTriggerReturnsRunningWithoutWaiting(t *testing.T) {
+	store := newFakeStore()
+	r := NewRunner(store)
+	started := make(chan struct{})
+	finished := make(chan struct{})
+	release := make(chan struct{})
+	if err := r.Register(Job{Type: TypeSessionSample, Interval: time.Minute, Run: func(context.Context) error {
+		close(started)
+		<-release
+		close(finished)
+		return nil
+	}}); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	run, err := r.Trigger(context.Background(), TypeSessionSample)
+	if err != nil {
+		t.Fatalf("Trigger: %v", err)
+	}
+	if run.Status != StatusRunning || run.ID == "" {
+		t.Fatalf("Trigger returned %+v, want a running run", run)
+	}
+	waitSignal(t, started, "run start")
+
+	// The job is still blocked, yet Trigger answers again with the same run.
+	again, err := r.Trigger(context.Background(), TypeSessionSample)
+	if err != nil {
+		t.Fatalf("second Trigger: %v", err)
+	}
+	if again.ID != run.ID || again.Status != StatusRunning {
+		t.Fatalf("second Trigger = %+v, want run %s still running", again, run.ID)
+	}
+	if store.startCount() != 1 {
+		t.Fatalf("started %d runs, want 1", store.startCount())
+	}
+
+	close(release)
+	waitSignal(t, finished, "run finish")
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		store.mu.Lock()
+		recorded := len(store.finishes) > 0
+		store.mu.Unlock()
+		if recorded {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("run was never recorded as finished")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := store.lastFinish(t); got.status != StatusComplete {
+		t.Fatalf("finish status = %q, want %q", got.status, StatusComplete)
+	}
+}
+
 func TestOverdueDelay(t *testing.T) {
 	now := time.Date(2025, 7, 12, 20, 0, 0, 0, time.UTC)
 	tests := []struct {
@@ -321,7 +380,7 @@ func TestBootRunsOverdueJobsOnly(t *testing.T) {
 	}
 
 	if err := r.Start(context.Background()); err != nil {
-		t.Fatalf("Start: %v", err)
+		t.Fatalf("Trigger: %v", err)
 	}
 	waitSignal(t, overdueRan, "overdue job at boot")
 	noSignal(t, freshRan, "not-yet-due job")
@@ -358,7 +417,7 @@ func TestSchedulerRepeatsAndStops(t *testing.T) {
 		t.Fatalf("Register: %v", err)
 	}
 	if err := r.Start(context.Background()); err != nil {
-		t.Fatalf("Start: %v", err)
+		t.Fatalf("Trigger: %v", err)
 	}
 	waitSignal(t, ran, "first scheduled run")
 	waitSignal(t, ran, "second scheduled run")
@@ -391,7 +450,7 @@ func TestStopCancelsInFlightRun(t *testing.T) {
 		t.Fatalf("Register: %v", err)
 	}
 	if err := r.Start(context.Background()); err != nil {
-		t.Fatalf("Start: %v", err)
+		t.Fatalf("Trigger: %v", err)
 	}
 	waitSignal(t, started, "in-flight run")
 
@@ -437,7 +496,7 @@ func TestOverduePredicateForcesBootRun(t *testing.T) {
 	}
 
 	if err := r.Start(context.Background()); err != nil {
-		t.Fatalf("Start: %v", err)
+		t.Fatalf("Trigger: %v", err)
 	}
 	waitSignal(t, resumed, "job whose Overdue predicate is true")
 	noSignal(t, completeRan, "job whose Overdue predicate is false")
@@ -460,7 +519,7 @@ func TestOverduePredicateErrorFallsBackToWatermark(t *testing.T) {
 		t.Fatalf("Register: %v", err)
 	}
 	if err := r.Start(context.Background()); err != nil {
-		t.Fatalf("Start: %v", err)
+		t.Fatalf("Trigger: %v", err)
 	}
 	noSignal(t, ran, "job with a failing overdue check")
 	r.Stop()
@@ -473,7 +532,7 @@ func TestStartIsSingleShot(t *testing.T) {
 		t.Fatalf("Register: %v", err)
 	}
 	if err := r.Start(context.Background()); err != nil {
-		t.Fatalf("Start: %v", err)
+		t.Fatalf("Trigger: %v", err)
 	}
 	if err := r.Start(context.Background()); err == nil {
 		t.Fatal("second Start succeeded")

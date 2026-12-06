@@ -172,7 +172,7 @@ func (s *Service) Activity(ctx context.Context, query ActivityQuery) (ActivityPa
 	if err != nil {
 		return ActivityPage{}, err
 	}
-	offset, err := DecodeCursor(query.Cursor)
+	cursor, err := DecodeActivityCursor(query.Cursor)
 	if err != nil {
 		return ActivityPage{}, err
 	}
@@ -184,25 +184,44 @@ func (s *Service) Activity(ctx context.Context, query ActivityQuery) (ActivityPa
 	if err != nil {
 		return ActivityPage{}, err
 	}
-	page := paginateActivity(rows, offset, PageSizeOrDefault(query.Limit))
+	page := paginateActivity(rows, cursor, PageSizeOrDefault(query.Limit))
 	page.Coverage = info.coverageAt(window, s.now())
 	return page, nil
 }
 
-func paginateActivity(rows []ActivityRow, offset, limit int) ActivityPage {
+// paginateActivity slices rows already sorted newest-first. The cursor is
+// keyset, so rows inserted above the cursor between page loads are simply not
+// revisited.
+func paginateActivity(rows []ActivityRow, cursor *ActivityCursor, limit int) ActivityPage {
 	page := ActivityPage{Items: []ActivityRow{}}
-	if offset >= len(rows) {
+	start := 0
+	if cursor != nil {
+		for start < len(rows) && !activityRowAfterCursor(rows[start], cursor) {
+			start++
+		}
+	}
+	if start >= len(rows) {
 		return page
 	}
-	end := offset + limit
+	end := start + limit
 	if end > len(rows) {
 		end = len(rows)
 	}
-	page.Items = append(page.Items, rows[offset:end]...)
+	page.Items = append(page.Items, rows[start:end]...)
 	if end < len(rows) {
-		page.NextCursor = EncodeCursor(end)
+		last := rows[end-1]
+		page.NextCursor = EncodeActivityCursor(last.OccurredAt, last.ID)
 	}
 	return page
+}
+
+// activityRowAfterCursor reports whether row sorts strictly after the cursor in
+// the store's (occurred_at DESC, source_entry_key DESC) order.
+func activityRowAfterCursor(row ActivityRow, cursor *ActivityCursor) bool {
+	if row.OccurredAt.Equal(cursor.OccurredAt) {
+		return row.ID < cursor.ID
+	}
+	return row.OccurredAt.Before(cursor.OccurredAt)
 }
 
 // PageSizeOrDefault is the activity page size helper.

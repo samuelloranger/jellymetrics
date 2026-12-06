@@ -114,6 +114,30 @@ func TestCursorRoundTrip(t *testing.T) {
 	}
 }
 
+func TestActivityCursorRoundTrip(t *testing.T) {
+	if cursor, err := DecodeActivityCursor(""); err != nil || cursor != nil {
+		t.Fatalf("empty cursor = (%v, %v), want (nil, nil)", cursor, err)
+	}
+	for _, want := range []ActivityCursor{
+		{OccurredAt: time.Date(2026, 12, 6, 15, 4, 5, 123456789, time.UTC), ID: "live:session-1|item-1"},
+		{OccurredAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), ID: ""},
+	} {
+		raw := EncodeActivityCursor(want.OccurredAt, want.ID)
+		got, err := DecodeActivityCursor(raw)
+		if err != nil {
+			t.Fatalf("DecodeActivityCursor(%q): %v", raw, err)
+		}
+		if !got.OccurredAt.Equal(want.OccurredAt) || got.ID != want.ID {
+			t.Fatalf("cursor = %+v, want %+v", *got, want)
+		}
+	}
+	for _, raw := range []string{"not-base64!", EncodeCursor(3), "djE6YToxOng"} {
+		if _, err := DecodeActivityCursor(raw); !errors.Is(err, ErrInvalidCursor) {
+			t.Fatalf("DecodeActivityCursor(%q) error = %v, want ErrInvalidCursor", raw, err)
+		}
+	}
+}
+
 func TestPageSize(t *testing.T) {
 	for limit, want := range map[int]int{-1: 50, 0: 50, 1: 1, 50: 50, 200: 200, 500: 200} {
 		if got := PageSize(limit); got != want {

@@ -28,16 +28,16 @@ type syncStatusResponse struct {
 	Last    *jobRunDTO `json:"last,omitempty"`
 }
 
-// runSync starts a catalog sync through the shared job runner. The request
-// context is detached so a client that gives up (or a browser timing out on a
-// slow library) does not abort a run that is already recorded in job_runs; the
-// status route keeps reporting it either way.
+// runSync starts a catalog sync through the shared job runner and answers
+// immediately. The sync itself runs detached from the request, so the server's
+// 60s write timeout can never kill a run that is still working through a large
+// library; /sync/status reports the final outcome.
 func (h *handlers) runSync(w http.ResponseWriter, r *http.Request) {
 	if h.deps.Sync == nil {
 		h.writeNotConfigured(w, "sync")
 		return
 	}
-	run, err := h.deps.Sync.RunNow(context.WithoutCancel(r.Context()), jobs.TypeCatalogSync)
+	run, err := h.deps.Sync.Trigger(context.WithoutCancel(r.Context()), jobs.TypeCatalogSync)
 	if err != nil {
 		if errors.Is(err, ErrNotConfigured) {
 			h.writeNotConfigured(w, "sync")

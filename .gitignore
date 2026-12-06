@@ -24,3 +24,6 @@
 .DS_Store
 .idea/
 .vscode/
+
+# Local build output
+/bin/

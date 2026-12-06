@@ -12,6 +12,10 @@ import (
 	"github.com/samuelloranger/jellymetrics/internal/store"
 )
 
+func testLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
 func openStore(t *testing.T, dir string) *store.Store {
 	t.Helper()
 	database, err := store.Open(context.Background(), store.Options{Path: filepath.Join(dir, "app.db")})
@@ -29,7 +33,7 @@ func TestRunBackupVerifiesAndRetainsFour(t *testing.T) {
 	base := time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC)
 	for week := 0; week < 6; week++ {
 		at := base.Add(time.Duration(week) * 7 * 24 * time.Hour)
-		path, err := RunBackup(context.Background(), database, dir, func() time.Time { return at })
+		path, err := RunBackup(context.Background(), database, dir, func() time.Time { return at }, testLogger())
 		if err != nil {
 			t.Fatalf("week %d backup: %v", week, err)
 		}
@@ -59,11 +63,11 @@ func TestRunBackupIsIdempotentWithinOneSecond(t *testing.T) {
 	at := time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return at }
 
-	first, err := RunBackup(context.Background(), database, dir, clock)
+	first, err := RunBackup(context.Background(), database, dir, clock, testLogger())
 	if err != nil {
 		t.Fatalf("first backup: %v", err)
 	}
-	second, err := RunBackup(context.Background(), database, dir, clock)
+	second, err := RunBackup(context.Background(), database, dir, clock, testLogger())
 	if err != nil {
 		t.Fatalf("repeat backup: %v", err)
 	}

@@ -124,6 +124,51 @@ func DecodeCursor(raw string) (int, error) {
 	return offset, nil
 }
 
+// ActivityCursor pins an activity page to the last returned row instead of a
+// list offset. Rows are ordered by (occurred_at DESC, source_entry_key DESC),
+// so a play inserted between requests cannot shift a page and make the next
+// one repeat or skip an entry.
+type ActivityCursor struct {
+	OccurredAt time.Time
+	ID         string
+}
+
+// EncodeActivityCursor renders an opaque keyset cursor for the given row.
+func EncodeActivityCursor(occurredAt time.Time, id string) string {
+	payload := cursorVersion + ":a:" +
+		strconv.FormatInt(occurredAt.UTC().UnixNano(), 10) + ":" +
+		base64.RawURLEncoding.EncodeToString([]byte(id))
+	return base64.RawURLEncoding.EncodeToString([]byte(payload))
+}
+
+// DecodeActivityCursor reads a cursor issued by EncodeActivityCursor. An empty
+// cursor reports a nil cursor, meaning "start from the newest row".
+func DecodeActivityCursor(raw string) (*ActivityCursor, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %q", ErrInvalidCursor, raw)
+	}
+	parts := strings.SplitN(string(decoded), ":", 4)
+	if len(parts) != 4 || parts[0] != cursorVersion || parts[1] != "a" {
+		return nil, fmt.Errorf("%w: %q", ErrInvalidCursor, raw)
+	}
+	nanos, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %q", ErrInvalidCursor, raw)
+	}
+	id, err := base64.RawURLEncoding.DecodeString(parts[3])
+	if err != nil {
+		return nil, fmt.Errorf("%w: %q", ErrInvalidCursor, raw)
+	}
+	return &ActivityCursor{
+		OccurredAt: time.Unix(0, nanos).UTC(),
+		ID:         string(id),
+	}, nil
+}
+
 // PageSize is the default page for cursor-paginated routes.
 func PageSize(limit int) int {
 	if limit <= 0 {
