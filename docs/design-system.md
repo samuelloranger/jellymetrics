@@ -74,7 +74,7 @@ The mark is a new curved play-fin shape, not Jellyfin's nested-triangle logo.
 
 ## Reference preview
 
-`https://glim.samlo.cloud/jellyglance-personal-preview/`
+`https://glim.samlo.cloud/jellymetrics-preview/`
 
 The preview uses sample data. Production must render real API data and honest
 coverage labels.
