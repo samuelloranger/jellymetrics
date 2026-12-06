@@ -10,11 +10,11 @@
     const verb = item.type === 'playback_start' ? 'started' : 'stopped'
     switch (item.item_type) {
       case 'Episode':
-        return `${verb} an episode`
+        return `episode ${verb}`
       case 'Movie':
-        return `${verb} a movie`
+        return `movie ${verb}`
       default:
-        return `${verb} playback`
+        return `playback ${verb}`
     }
   }
 </script>
@@ -48,16 +48,13 @@
           {#if item.series_name}
             <p class="truncate text-[12px] text-muted">{item.series_name}</p>
           {/if}
-          <p class="mt-1 truncate text-[12px] text-faint">
-            <span>{item.user_name}</span>
-            <span aria-hidden="true">·</span>
-            <span>{formatWhen(item.occurred_at)}</span>
-            <span aria-hidden="true">·</span>
-            <span>{eventLabel(item)}</span>
-            {#if showSource && item.source === 'live'}
-              <span aria-hidden="true">·</span>
-              <span>live sample</span>
-            {/if}
+          <p class="mt-1 flex items-baseline gap-2 text-[11px] text-faint">
+            <span class="min-w-0 truncate">{item.user_name} · {eventLabel(item)}</span>
+            <span class="shrink-0 tabular">
+              {#if showSource && item.source === 'live'}<span class="text-muted">live · </span>{/if}{formatWhen(
+                item.occurred_at,
+              )}
+            </span>
           </p>
         </div>
 
