@@ -123,7 +123,7 @@
             <dd class="text-ink">{historyLabels[history.status]}</dd>
           </div>
           <div class="flex flex-wrap items-baseline justify-between gap-2 py-3">
-            <dt class="text-muted">Imported plays</dt>
+            <dt class="text-muted">Imported log entries</dt>
             <dd class="tabular text-ink">{formatCount(history.imported_count)}</dd>
           </div>
           <div class="flex flex-wrap items-baseline justify-between gap-2 py-3">
