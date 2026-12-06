@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/samuelloranger/jellymetrics/internal/app"
 	"github.com/samuelloranger/jellymetrics/internal/ingest"
 	"github.com/samuelloranger/jellymetrics/internal/jellyfin"
 	"github.com/samuelloranger/jellymetrics/internal/jobs"
+	"github.com/samuelloranger/jellymetrics/internal/maintenance"
 )
 
 // ingestionWiring is the composition root for Jellyfin ingestion. It is built
@@ -108,6 +110,14 @@ func (w *ingestionWiring) Start(ctx context.Context) (bool, error) {
 	runner.Logger = w.logger
 	if err := service.RegisterJobs(runner); err != nil {
 		return false, fmt.Errorf("wiring: register ingestion jobs: %w", err)
+	}
+	if err := runner.Register(maintenance.BackupJob(
+		w.application.Store(),
+		w.application.Paths().DataDir,
+		func() time.Time { return time.Now().UTC() },
+		w.logger,
+	)); err != nil {
+		return false, fmt.Errorf("wiring: register backup job: %w", err)
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
