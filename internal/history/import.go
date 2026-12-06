@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -199,13 +200,28 @@ func entriesToRows(entries []jellyfin.ActivityEntry) []ports.ActivityEntry {
 		rows = append(rows, ports.ActivityEntry{
 			SourceKey:       key,
 			JellyfinEntryID: entryID,
-			Type:            e.Type,
+			Type:            canonicalActivityType(e.Type),
 			ItemID:          e.ItemID,
 			UserID:          e.UserID,
 			OccurredAt:      e.Date.UTC(),
 		})
 	}
 	return rows
+}
+
+// canonicalActivityType maps the Jellyfin 12.4 activity types to the names the
+// store's playback queries and API use. A real 12.4 server logs VideoPlayback
+// and VideoPlaybackStopped; playback.start/playback.stop are the canonical
+// spellings kept for fixtures, older rows, and the API.
+func canonicalActivityType(raw string) string {
+	switch strings.ReplaceAll(strings.ToLower(strings.TrimSpace(raw)), "_", ".") {
+	case "videoplayback", "playback.start":
+		return "playback.start"
+	case "videoplaybackstopped", "playback.stop":
+		return "playback.stop"
+	default:
+		return raw
+	}
 }
 
 func (i *Importer) loadState(ctx context.Context) (ports.HistoryImportState, error) {

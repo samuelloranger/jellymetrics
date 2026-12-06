@@ -181,6 +181,51 @@ func TestPlaysInRangeDedupesLiveAgainstActivityLog(t *testing.T) {
 	}
 }
 
+// TestPlaysInRangeAcceptsJellyfinActivityTypes covers the real Jellyfin 12.4
+// spellings. A server logs VideoPlayback/VideoPlaybackStopped, not the
+// playback.start aliases the original fixtures used; both must count, and
+// session lifecycle rows must not.
+func TestPlaysInRangeAcceptsJellyfinActivityTypes(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	base := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	if _, err := s.InsertActivityEntries(ctx, []ports.ActivityEntry{
+		{SourceKey: "jf-start", Type: "VideoPlayback", UserID: "user-1", ItemID: "item-1", OccurredAt: base},
+		{SourceKey: "jf-stop", Type: "VideoPlaybackStopped", UserID: "user-1", ItemID: "item-1", OccurredAt: base.Add(45 * time.Minute)},
+		{SourceKey: "jf-session", Type: "SessionStarted", UserID: "user-1", OccurredAt: base},
+	}); err != nil {
+		t.Fatalf("InsertActivityEntries: %v", err)
+	}
+
+	from, to := base.Add(-time.Hour), base.Add(time.Hour)
+	plays, err := s.PlaysInRange(ctx, from, to)
+	if err != nil {
+		t.Fatalf("PlaysInRange: %v", err)
+	}
+	if len(plays) != 1 || plays[0].ID != "jf-start" {
+		t.Fatalf("plays = %#v, want the single VideoPlayback start", plays)
+	}
+
+	rows, err := s.ActivityRowsInRange(ctx, from, to)
+	if err != nil {
+		t.Fatalf("ActivityRowsInRange: %v", err)
+	}
+	types := map[string]int{}
+	isSession := false
+	for _, row := range rows {
+		types[row.Type]++
+		if row.ID == "jf-session" {
+			isSession = true
+		}
+	}
+	if types[analytics.EventPlaybackStart] != 1 || types[analytics.EventPlaybackStop] != 1 {
+		t.Fatalf("activity types = %#v (rows %#v)", types, rows)
+	}
+	if isSession {
+		t.Fatal("SessionStarted leaked into playback activity")
+	}
+}
+
 func TestPeakHoursInRangeBucketsLocalTime(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)

@@ -402,6 +402,25 @@ func TestBackfillHandlesTiedTimestamps(t *testing.T) {
 	}
 }
 
+func TestEntriesToRowsCanonicalizesJellyfinTypes(t *testing.T) {
+	at := baseTime
+	rows := entriesToRows([]jellyfin.ActivityEntry{
+		{ID: 1, Type: "VideoPlayback", Date: at},
+		{ID: 2, Type: "VideoPlaybackStopped", Date: at.Add(time.Minute)},
+		{ID: 3, Type: "SessionStarted", Date: at},
+		{ID: 4, Type: "playback.start", Date: at},
+	})
+	if len(rows) != 4 {
+		t.Fatalf("rows = %d, want 4", len(rows))
+	}
+	want := []string{"playback.start", "playback.stop", "SessionStarted", "playback.start"}
+	for i, row := range rows {
+		if row.Type != want[i] {
+			t.Fatalf("row %d type = %q, want %q", i, row.Type, want[i])
+		}
+	}
+}
+
 func TestPollOverlapNeverDoubleCounts(t *testing.T) {
 	now := baseTime
 	old := entry(10, "playback.start", "user-a", "item-1", now.Add(-8*time.Minute))

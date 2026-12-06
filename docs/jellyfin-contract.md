@@ -34,6 +34,12 @@ Response: `ActivityLogEntryQueryResult` with `Items`, `StartIndex`,
 Use the numeric `Id` for a stable source key. Keep playback start and stop rows
 separate; never infer duration by pairing them.
 
+Real 12.4 servers log playback as `VideoPlayback` (start) and
+`VideoPlaybackStopped` (stop). `SessionStarted`, `SessionEnded`,
+`Authentication*` and plugin maintenance rows are not plays. The importer
+canonicalises the two video types to `playback.start`/`playback.stop`; the
+store also accepts the raw spellings so already-imported rows keep counting.
+
 ## Live sessions
 
 `GET /Sessions`

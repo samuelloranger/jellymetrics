@@ -429,7 +429,7 @@ func (s *Store) activityStarts(ctx context.Context, from, to *time.Time, limit i
 		FROM activity_log_entries a
 		LEFT JOIN users u ON u.id = a.user_id
 		LEFT JOIN media_items m ON m.id = a.item_id`,
-		`REPLACE(LOWER(a.type), '_', '.') = 'playback.start'`, from, to, limit)
+		`REPLACE(LOWER(a.type), '_', '.') IN ('playback.start', 'videoplayback')`, from, to, limit)
 	rows, err := s.read.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: list activity starts: %w", err)
@@ -467,7 +467,7 @@ func (s *Store) activityEvents(ctx context.Context, from, to *time.Time) ([]anal
 		FROM activity_log_entries a
 		LEFT JOIN users u ON u.id = a.user_id
 		LEFT JOIN media_items m ON m.id = a.item_id`,
-		`REPLACE(LOWER(a.type), '_', '.') IN ('playback.start', 'playback.stop')`, from, to, 0)
+		`REPLACE(LOWER(a.type), '_', '.') IN ('playback.start', 'playback.stop', 'videoplayback', 'videoplaybackstopped')`, from, to, 0)
 	rows, err := s.read.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: list activity events: %w", err)
@@ -628,13 +628,14 @@ func playToActivityRow(play analytics.Play) analytics.ActivityRow {
 }
 
 // playbackEventName maps a stored Jellyfin event type to the API's event names.
-// Jellyfin writes "playback.start"/"playback.stop"; test fixtures have also used
-// underscores, so both spellings are accepted.
+// Jellyfin 12.4 servers log "VideoPlayback"/"VideoPlaybackStopped"; fixtures and
+// older rows use "playback.start"/"playback.stop" (also seen with underscores),
+// so every spelling is accepted.
 func playbackEventName(raw string) string {
 	switch strings.ReplaceAll(strings.ToLower(raw), "_", ".") {
-	case "playback.start":
+	case "playback.start", "videoplayback":
 		return analytics.EventPlaybackStart
-	case "playback.stop":
+	case "playback.stop", "videoplaybackstopped":
 		return analytics.EventPlaybackStop
 	default:
 		return ""
