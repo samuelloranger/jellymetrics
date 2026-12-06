@@ -2,9 +2,9 @@
 
 ## Shared contracts
 
-`docs/api-contract.md` and `docs/data-model.md` are the source of truth. Contract
-changes are owned by the orchestrator. Lanes must not invent incompatible DTOs or
-table ownership.
+`docs/api-contract.md`, `docs/data-model.md`, and `docs/wave1-contracts.md` are the
+source of truth. Contract changes are owned by the orchestrator. Lanes must not
+invent incompatible DTOs, store interfaces, or table ownership.
 
 ## Wave 1 — three parallel lanes
 
