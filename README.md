@@ -24,6 +24,7 @@ one persistent `/data` volume. All scheduled jobs run inside the Go process.
 - `docs/api-contract.md` — HTTP/DTO contract for frontend and backend lanes.
 - `docs/data-model.md` — SQLite schema and semantics.
 - `docs/design-system.md` — visual and interaction rules.
+- `docs/jellyfin-contract.md` — verified Jellyfin 12.4 auth, endpoints, and fields.
 - `docs/wave1-contracts.md` — shared Go module and store boundary.
 - `docs/analytics-rules.md` — play, watch-time, range, and peak-hour semantics.
 - `docs/quality-rules.md` — versioned read-only quality rules.
