@@ -109,11 +109,16 @@ type PodiumEntry = {
 
 type PodiumResponse = {
   range: string;
-  ranking_metric: "plays";
+  ranking_metric: "watch_time" | "plays";
   entries: PodiumEntry[];
   coverage: Coverage;
 };
 ```
+
+`ranking_metric` is `watch_time` when sampling covers any of the range and the
+entries are sorted by `observed_watch_seconds` (ties: plays, then name). It is
+`plays` when watch time is not tracked at all, and the entries are sorted by
+play count.
 
 Every synced user is present, including hidden users and users with zero plays
 in the range (sorted after the playing users, 0 plays, 0 watched seconds).

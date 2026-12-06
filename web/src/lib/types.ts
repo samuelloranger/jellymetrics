@@ -80,7 +80,7 @@ export type ActivityResponse = {
 
 export type PodiumResponse = {
   range: string
-  ranking_metric: 'plays'
+  ranking_metric: 'plays' | 'watch_time'
   entries: PodiumEntry[]
   coverage: Coverage
 }

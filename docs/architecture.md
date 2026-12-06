@@ -34,7 +34,7 @@
 - `/Sessions` samples every 20 seconds provide observed watch time from the tracking start date.
 - Observed time credits only valid consecutive samples where playback position advanced.
 - Credit is capped by elapsed wall time; long gaps and seeks do not create watch time.
-- Podium ranks by play count. Observed watch time is secondary and coverage-labelled.
+- Podium ranks by observed watch time, with play count as the tie-break and coverage labelled.
 - Peak hours use playback starts in the configured IANA timezone.
 - All Jellyfin users are included, including hidden users.
 

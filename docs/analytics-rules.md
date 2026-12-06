@@ -14,8 +14,9 @@
 - Live observed sessions can fill recent gaps only when no activity-log start
   matches the same user/item within two minutes.
 - Playback stop rows never create plays or duration.
-- Podium ranks by play count descending, then user name ascending. Observed
-  watch time is secondary context only.
+- Podium ranks by observed watch time descending. Ties fall back to play count
+  descending, then user name ascending. When watch time is not tracked at all,
+  the ladder ranks by play count so it still means something.
 - Every synced Jellyfin user appears in the podium, including hidden users and
   users with zero plays in the range; zero-play rows show `0` plays and `0`
   observed seconds.

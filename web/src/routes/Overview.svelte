@@ -60,6 +60,14 @@
   }
 
   const errorCopy = $derived(describeError(failure))
+
+  // The podium ranks by observed watch time; the note keeps partial coverage
+  // visible instead of implying a complete ladder.
+  function podiumNote(status: string | undefined): string {
+    if (status === 'not_tracked') return 'Watch time not tracked yet · ranked by plays'
+    if (status === 'partial') return 'Ranked by observed watch time · partial coverage'
+    return 'Ranked by observed watch time'
+  }
   const polledAt = $derived(data?.freshness.activity_polled_at)
   const stale = $derived.by(() => {
     if (!polledAt) return false
@@ -201,7 +209,7 @@
       </div>
 
       <div class="grid min-w-0 gap-[14px]">
-        <Panel title="Watch podium" description="Ranked by plays · time where observed">
+        <Panel title="Watch podium" description={podiumNote(data.coverage.watch_time_status)}>
           {#snippet actions()}
             <a
               href="/insights"

@@ -8,15 +8,27 @@
     limit = 10,
   }: { entries: PodiumEntry[]; coverage?: Coverage; limit?: number } = $props()
 
-  const ranked = $derived([...entries].sort((a, b) => b.plays - a.plays).slice(0, limit))
-  const top = $derived(Math.max(1, ...ranked.map((entry) => entry.plays)))
+  // The ladder follows observed watch time whenever the sampler has data.
+  // Without any observation, plays are the only honest rank.
+  const byTime = $derived(coverage?.watch_time_status !== 'not_tracked')
 
-  function timeLabel(entry: PodiumEntry): string {
-    if (coverage?.watch_time_status === 'not_tracked') return 'watch time not tracked'
-    if (entry.observed_watch_seconds === null) return 'watch time not observed'
-    const label = `${formatWatchTime(entry.observed_watch_seconds)} observed`
-    return coverage?.watch_time_status === 'partial' ? `${label} (partial)` : label
+  function barValue(entry: PodiumEntry): number {
+    return byTime ? (entry.observed_watch_seconds ?? 0) : entry.plays
   }
+
+  const ranked = $derived(
+    [...entries]
+      .sort((a, b) => {
+        if (byTime) {
+          const delta = barValue(b) - barValue(a)
+          if (delta !== 0) return delta
+        }
+        if (a.plays !== b.plays) return b.plays - a.plays
+        return a.user_name.localeCompare(b.user_name)
+      })
+      .slice(0, limit),
+  )
+  const top = $derived(Math.max(1, ...ranked.map(barValue)))
 </script>
 
 {#if ranked.length === 0}
@@ -35,17 +47,29 @@
         <div class="min-w-0">
           <div class="flex flex-wrap items-baseline gap-x-2">
             <span class="truncate text-[14px] font-medium text-ink">{entry.user_name}</span>
-            <span class="text-[12px] text-muted">· {timeLabel(entry)}</span>
+            <span class="text-[12px] text-muted">
+              {#if byTime}
+                · {formatCount(entry.plays)}
+                {entry.plays === 1 ? 'play' : 'plays'}
+              {:else}
+                · watch time not tracked
+              {/if}
+            </span>
           </div>
           <div class="mt-1.5 h-[5px] overflow-hidden rounded-full bg-raised" aria-hidden="true">
             <div
               class="h-full rounded-full bg-accent"
-              style={`width: ${Math.max(4, Math.round((entry.plays / top) * 100))}%`}
+              style={`width: ${Math.max(4, Math.round((barValue(entry) / top) * 100))}%`}
             ></div>
           </div>
         </div>
-        <span class="text-[12px] text-muted tabular">
-          {formatCount(entry.plays)}<span class="sr-only"> plays</span>
+        <span class="text-right text-[12px] text-muted tabular">
+          {#if byTime}
+            {formatWatchTime(entry.observed_watch_seconds)}
+            <span class="sr-only">observed</span>
+          {:else}
+            {formatCount(entry.plays)}<span class="sr-only"> plays</span>
+          {/if}
         </span>
       </li>
     {/each}

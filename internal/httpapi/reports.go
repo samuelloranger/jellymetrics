@@ -258,9 +258,13 @@ func (h *handlers) podium(w http.ResponseWriter, r *http.Request) {
 		h.writeReportsError(w, "podium", err)
 		return
 	}
+	metric := "watch_time"
+	if view.Coverage.WatchTimeStatus == analytics.WatchNotTracked {
+		metric = "plays"
+	}
 	writeJSON(w, http.StatusOK, podiumResponse{
 		Range:         view.Range,
-		RankingMetric: "plays",
+		RankingMetric: metric,
 		Entries:       podiumEntriesToDTO(view.Entries),
 		Coverage:      coverageToDTO(view.Coverage),
 	})

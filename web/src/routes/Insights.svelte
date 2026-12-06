@@ -45,6 +45,14 @@
   }
 
   const errorCopy = $derived(describeError(failure))
+
+  // The podium ranks by observed watch time; say so, and say when coverage is
+  // partial or missing instead of implying the ladder is complete.
+  function podiumNote(status: string | undefined): string {
+    if (status === 'not_tracked') return 'Watch time not tracked yet · ranked by plays'
+    if (status === 'partial') return 'Ranked by observed watch time · partial coverage'
+    return 'Ranked by observed watch time'
+  }
 </script>
 
 <div class="flex flex-wrap items-center justify-between gap-3">
@@ -62,7 +70,7 @@
   </div>
 {:else if podium && peakHours}
   <div class="mt-4 grid grid-cols-1 gap-[14px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:items-start">
-    <Panel title="Watch podium" description="Ranked by play count, never by watch time.">
+    <Panel title="Watch podium" description={podiumNote(podium.coverage.watch_time_status)}>
       <PodiumList entries={podium.entries} coverage={podium.coverage} />
       <CoverageNote coverage={podium.coverage} />
     </Panel>

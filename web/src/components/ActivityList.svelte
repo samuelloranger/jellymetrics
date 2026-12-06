@@ -3,6 +3,20 @@
   import type { ActivityEntry } from '$lib/types'
 
   let { items, showSource = false }: { items: ActivityEntry[]; showSource?: boolean } = $props()
+
+  // Keeps the event and the media type in one phrase, so "started" never sits on
+  // a different line than "episode".
+  function eventLabel(item: ActivityEntry): string {
+    const verb = item.type === 'playback_start' ? 'started' : 'stopped'
+    switch (item.item_type) {
+      case 'Episode':
+        return `${verb} an episode`
+      case 'Movie':
+        return `${verb} a movie`
+      default:
+        return `${verb} playback`
+    }
+  }
 </script>
 
 {#if items.length === 0}
@@ -31,22 +45,18 @@
 
         <div class="min-w-0">
           <p class="truncate text-[14px] font-medium text-ink">{item.item_name}</p>
+          {#if item.series_name}
+            <p class="truncate text-[12px] text-muted">{item.series_name}</p>
+          {/if}
           <p class="mt-1 truncate text-[12px] text-faint">
-            {item.user_name}
+            <span>{item.user_name}</span>
             <span aria-hidden="true">·</span>
             <span>{formatWhen(item.occurred_at)}</span>
             <span aria-hidden="true">·</span>
-            <span>{item.type === 'playback_start' ? 'started' : 'stopped'}</span>
-          </p>
-          <p class="mt-0.5 truncate text-[11px] text-faint">
-            {#if item.series_name}
-              <span>{item.series_name}</span>
+            <span>{eventLabel(item)}</span>
+            {#if showSource && item.source === 'live'}
               <span aria-hidden="true">·</span>
-            {/if}
-            <span>{item.item_type}</span>
-            {#if showSource}
-              <span aria-hidden="true">·</span>
-              <span>{item.source === 'live' ? 'live sample' : 'activity log'}</span>
+              <span>live sample</span>
             {/if}
           </p>
         </div>

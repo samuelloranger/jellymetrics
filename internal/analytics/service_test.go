@@ -249,6 +249,51 @@ func TestPodiumIncludesUsersWithNoPlays(t *testing.T) {
 	}
 }
 
+func TestPodiumRanksByObservedWatchTimeThenPlays(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	store := newServiceTestStore(now)
+	store.playCounts = []UserPlays{
+		{UserID: "p", UserName: "Patricia", Plays: 11},
+		{UserID: "m", UserName: "Myriam", Plays: 4},
+	}
+	store.watchedByUser = map[string]int64{"p": 7 * 60, "m": 103 * 60}
+
+	view, err := newTestService(store, now).Podium(context.Background(), "30d")
+	if err != nil {
+		t.Fatalf("Podium: %v", err)
+	}
+	if len(view.Entries) != 2 || view.Entries[0].UserID != "m" {
+		t.Fatalf("entries = %#v, want the longer observation first", view.Entries)
+	}
+	// Ties on time fall back to plays.
+	store.watchedByUser = map[string]int64{"p": 60, "m": 60}
+	view, err = newTestService(store, now).Podium(context.Background(), "30d")
+	if err != nil {
+		t.Fatalf("Podium: %v", err)
+	}
+	if view.Entries[0].UserID != "p" {
+		t.Fatalf("entries = %#v, want the play count to break the time tie", view.Entries)
+	}
+}
+
+func TestPodiumRanksByPlaysWhenWatchTimeUntracked(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	store := newServiceTestStore(now)
+	delete(store.settings, SettingTrackingStartedAt)
+	store.playCounts = []UserPlays{
+		{UserID: "p", UserName: "Patricia", Plays: 11},
+		{UserID: "m", UserName: "Myriam", Plays: 4},
+	}
+
+	view, err := newTestService(store, now).Podium(context.Background(), "30d")
+	if err != nil {
+		t.Fatalf("Podium: %v", err)
+	}
+	if view.Coverage.WatchTimeStatus != WatchNotTracked || view.Entries[0].UserID != "p" {
+		t.Fatalf("entries = %#v coverage = %q", view.Entries, view.Coverage.WatchTimeStatus)
+	}
+}
+
 func TestPeakHoursFillsGridWhenStoreIsEmpty(t *testing.T) {
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	store := newServiceTestStore(now)

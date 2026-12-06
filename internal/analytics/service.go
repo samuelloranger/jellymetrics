@@ -171,9 +171,24 @@ func podiumEntries(counts []UserPlays, watchedByUser map[string]int64, watchStat
 			entry.ObservedWatchSeconds = &seconds
 		}
 		entries = append(entries, entry)
-		if limit > 0 && len(entries) >= limit {
-			break
+	}
+	// Observed watch time decides the ladder. Plays break ties so a user with
+	// real observation outranks one with none, and the name keeps it stable.
+	// When watch time is not tracked at all, plays are the only honest rank.
+	sort.SliceStable(entries, func(i, j int) bool {
+		if watchStatus != WatchNotTracked {
+			left, right := *entries[i].ObservedWatchSeconds, *entries[j].ObservedWatchSeconds
+			if left != right {
+				return left > right
+			}
 		}
+		if entries[i].Plays != entries[j].Plays {
+			return entries[i].Plays > entries[j].Plays
+		}
+		return entries[i].UserName < entries[j].UserName
+	})
+	if limit > 0 && len(entries) > limit {
+		entries = entries[:limit]
 	}
 	return entries
 }

@@ -58,7 +58,7 @@ Map these to daisyUI semantic tokens. Do not hard-code hex values in components.
 
 ## Product-specific elements
 
-- Watch podium: rank number, stable user initial, play-count bar, observed time as secondary text.
+- Watch podium: rank number, stable user initial, observed-watch-time bar, play count as secondary text; ranks by play count only when watch time is untracked.
 - Peak hours: weekday-by-hour heatmap with a text peak summary.
 - Recent activity: cover art, title, user, local time, duration only when observed.
 - Quality: reason, confidence, and evidence facts; never an automatic verdict.
