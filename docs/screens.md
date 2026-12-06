@@ -41,8 +41,9 @@ Question: **how much watching happened, and who is driving it?**
 
 Question: **what played, when, and by whom?**
 
-- Chronological rows with cover art, item name, user, local time, type, source,
-  and duration only for observed live rows.
+- Chronological rows with cover art, item name, series name, user, local time,
+  the event and type as one phrase ("started an episode"), and duration only for
+  observed live rows; live rows also carry a "live sample" marker.
 - Filters: range, user, item type. Cursor pagination.
 - Historical rows always show `—` for duration, never an inferred duration.
 - Empty state distinguishes no plays in range from tracking not started.
