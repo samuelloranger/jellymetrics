@@ -59,8 +59,8 @@ type Store interface {
 	// PlaybackItemIDs resolves the catalog ids a session may reference.
 	PlaybackItemIDs(ctx context.Context, itemID, itemName string) ([]string, error)
 	// LatestActivityStartBefore returns the newest activity-log playback start
-	// for user across itemIDs inside [since, before).
-	LatestActivityStartBefore(ctx context.Context, userID string, itemIDs []string, since, before time.Time) (time.Time, bool, error)
+	// for user across itemIDs inside [since, before), plus the item id it names.
+	LatestActivityStartBefore(ctx context.Context, userID string, itemIDs []string, since, before time.Time) (time.Time, string, bool, error)
 	SaveObservedSample(ctx context.Context, sample ports.ObservedSample) error
 }
 
@@ -113,7 +113,7 @@ func Import(ctx context.Context, store Store, entries []Entry, dryRun bool) (Res
 			if len(itemIDs) > 1 {
 				sampleItemID = itemIDs[1]
 			}
-			matched, ok, err := store.LatestActivityStartBefore(ctx, entry.UserID, itemIDs,
+			matched, matchedItemID, ok, err := store.LatestActivityStartBefore(ctx, entry.UserID, itemIDs,
 				entry.EndedAt.Add(-matchWindow), entry.EndedAt.Add(2*time.Minute))
 			if err != nil {
 				return result, fmt.Errorf("jellyglance: match %q: %w", entry.ID, err)
@@ -123,6 +123,9 @@ func Import(ctx context.Context, store Store, entries []Entry, dryRun bool) (Res
 			} else {
 				result.Matched++
 				start = matched
+				// The session item must equal the activity row's item, or the
+				// two-minute dedupe cannot pair them and the play counts twice.
+				sampleItemID = matchedItemID
 			}
 			if err := writeSamples(ctx, store, entry, sampleItemID, start); err != nil {
 				return result, err

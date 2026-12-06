@@ -487,12 +487,14 @@ func (s *Store) activityStarts(ctx context.Context, from, to *time.Time, limit i
 }
 
 // LatestActivityStartBefore returns the newest activity-log playback start for
-// one user across itemIDs in [since, before). It anchors an imported session to
-// the play the activity log already counts, so the session is deduplicated
-// instead of adding a second play.
-func (s *Store) LatestActivityStartBefore(ctx context.Context, userID string, itemIDs []string, since, before time.Time) (time.Time, bool, error) {
+// one user across itemIDs in [since, before), along with the item id that row
+// names. It anchors an imported session to the play the activity log already
+// counts, so the session is deduplicated instead of adding a second play; the
+// returned item id must label the session's samples or the dedupe cannot pair
+// them.
+func (s *Store) LatestActivityStartBefore(ctx context.Context, userID string, itemIDs []string, since, before time.Time) (time.Time, string, bool, error) {
 	if userID == "" || len(itemIDs) == 0 {
-		return time.Time{}, false, nil
+		return time.Time{}, "", false, nil
 	}
 	args := make([]any, 0, len(itemIDs)+3)
 	args = append(args, userID)
@@ -501,9 +503,12 @@ func (s *Store) LatestActivityStartBefore(ctx context.Context, userID string, it
 	}
 	args = append(args, rangeBound(since), rangeBound(before))
 
-	var occurred string
+	var (
+		occurred string
+		itemID   string
+	)
 	err := s.read.QueryRowContext(ctx, `
-		SELECT a.occurred_at
+		SELECT a.occurred_at, COALESCE(a.item_id, '')
 		FROM activity_log_entries a
 		WHERE COALESCE(a.user_id, '') = ?
 		  AND a.item_id IN (?`+strings.Repeat(", ?", len(itemIDs)-1)+`)
@@ -511,18 +516,18 @@ func (s *Store) LatestActivityStartBefore(ctx context.Context, userID string, it
 		  AND `+tsExpr("a.occurred_at")+` >= ? AND `+tsExpr("a.occurred_at")+` < ?
 		ORDER BY `+tsExpr("a.occurred_at")+` DESC
 		LIMIT 1`,
-		args...).Scan(&occurred)
+		args...).Scan(&occurred, &itemID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return time.Time{}, false, nil
+		return time.Time{}, "", false, nil
 	}
 	if err != nil {
-		return time.Time{}, false, fmt.Errorf("store: read activity start near %s: %w", before.Format(time.RFC3339), err)
+		return time.Time{}, "", false, fmt.Errorf("store: read activity start near %s: %w", before.Format(time.RFC3339), err)
 	}
 	start, err := parseTime(occurred)
 	if err != nil {
-		return time.Time{}, false, err
+		return time.Time{}, "", false, err
 	}
-	return start, true, nil
+	return start, itemID, true, nil
 }
 
 // PlaybackItemIDs resolves the catalog ids a session may reference. JellyGlance

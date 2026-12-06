@@ -35,8 +35,12 @@ func (f *fakeStore) PlaybackItemIDs(_ context.Context, itemID, _ string) ([]stri
 	return []string{itemID}, nil
 }
 
-func (f *fakeStore) LatestActivityStartBefore(context.Context, string, []string, time.Time, time.Time) (time.Time, bool, error) {
-	return f.anchor, f.has, nil
+func (f *fakeStore) LatestActivityStartBefore(_ context.Context, _ string, itemIDs []string, _, _ time.Time) (time.Time, string, bool, error) {
+	itemID := ""
+	if len(itemIDs) > 0 {
+		itemID = itemIDs[len(itemIDs)-1]
+	}
+	return f.anchor, itemID, f.has, nil
 }
 
 func (f *fakeStore) SaveObservedSample(_ context.Context, sample ports.ObservedSample) error {
@@ -48,6 +52,7 @@ func (f *fakeStore) SaveObservedSample(_ context.Context, sample ports.ObservedS
 	if credited > 0 {
 		f.samples = append(f.samples, ports.ObservedSample{
 			SessionKey:      sample.SessionKey,
+			ItemID:          sample.ItemID,
 			SampleAt:        sample.SampleAt,
 			ObservedSeconds: credited,
 		})
@@ -86,11 +91,23 @@ func TestImportAnchorsSessionAndCreditsMeasuredDuration(t *testing.T) {
 		t.Fatalf("session key = %q", store.samples[0].SessionKey)
 	}
 
+	// The session item must match the anchored activity row.
+	store.samples = nil
+	store.itemIDs = []string{"series-1", "ep-1"}
+	seriesEntry := []Entry{{ID: "ep", UserID: "u1", ItemID: "series-1", ItemName: "5 décembre", DurationSeconds: 60, EndedAt: ended}}
+	if _, err := Import(context.Background(), store, seriesEntry, false); err != nil {
+		t.Fatalf("series Import: %v", err)
+	}
+	if len(store.samples) != 1 || store.samples[0].ItemID != "ep-1" {
+		t.Fatalf("series samples = %#v, want the resolved episode item", store.samples)
+	}
+
 	// A re-run credits nothing because the session already carries the total.
+	before := len(store.samples)
 	if _, err := Import(context.Background(), store, entries, false); err != nil {
 		t.Fatalf("second Import: %v", err)
 	}
-	if len(store.samples) != 3 {
+	if len(store.samples) != before {
 		t.Fatalf("re-run added samples: %#v", store.samples)
 	}
 }

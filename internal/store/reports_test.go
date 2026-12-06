@@ -344,12 +344,12 @@ func TestPlaybackItemIDsResolvesSeriesToEpisode(t *testing.T) {
 		t.Fatalf("movie ids = %#v", movieIDs)
 	}
 
-	start, ok, err := s.LatestActivityStartBefore(ctx, "user-1", ids, base.Add(-time.Hour), base.Add(time.Hour))
+	start, itemID, ok, err := s.LatestActivityStartBefore(ctx, "user-1", ids, base.Add(-time.Hour), base.Add(time.Hour))
 	if err != nil {
 		t.Fatalf("LatestActivityStartBefore: %v", err)
 	}
-	if !ok || !start.Equal(base) {
-		t.Fatalf("start = %v ok=%v, want %v", start, ok, base)
+	if !ok || !start.Equal(base) || itemID != "ep-1" {
+		t.Fatalf("start = %v item = %q ok=%v, want the episode start", start, itemID, ok)
 	}
 
 	if known, err := s.HasUser(ctx, "user-1"); err != nil || !known {
