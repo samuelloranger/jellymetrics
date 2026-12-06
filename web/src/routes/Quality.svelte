@@ -85,7 +85,9 @@
       />
     {:else}
       <Panel
-        title={`${formatCount(items.length)} ${items.length === 1 ? 'finding' : 'findings'}`}
+        title={cursor
+          ? `Showing ${formatCount(items.length)} findings`
+          : `${formatCount(items.length)} ${items.length === 1 ? 'finding' : 'findings'}`}
         description="Read-only. Nothing here writes to Sonarr, Radarr, or your files."
       >
         <ul class="divide-y divide-rule">
