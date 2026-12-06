@@ -199,3 +199,45 @@ func TestServerInfoClientRejectsBadURL(t *testing.T) {
 		t.Fatal("expected an error for an unsupported scheme")
 	}
 }
+
+// TestConnectionReporterMirrorsFailure proves Settings stops claiming
+// "Connected" when Jellyfin fails, and recovers when it works again.
+func TestConnectionReporterMirrorsFailure(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	application, err := app.New(context.Background(), app.Options{
+		Config: app.Config{Addr: "127.0.0.1:0", DataDir: t.TempDir(), LogLevel: slog.LevelError},
+		Paths:  app.PathsFor(t.TempDir()),
+		Logger: logger,
+	})
+	if err != nil {
+		t.Fatalf("app.New: %v", err)
+	}
+	t.Cleanup(func() { _ = application.Close() })
+
+	if err := application.Store().SetSettings(context.Background(), map[string]string{
+		app.SettingSetupComplete:    "true",
+		app.SettingLastConnectionOK: "true",
+	}); err != nil {
+		t.Fatalf("seed settings: %v", err)
+	}
+
+	reporter := &connectionReporter{application: application, logger: logger}
+	reporter.report(context.Background(), false)
+
+	view, err := application.Settings(context.Background())
+	if err != nil {
+		t.Fatalf("settings: %v", err)
+	}
+	if view.ConnectionOK {
+		t.Fatal("connection_ok stayed true after a reported failure")
+	}
+
+	reporter.report(context.Background(), true)
+	view, err = application.Settings(context.Background())
+	if err != nil {
+		t.Fatalf("settings: %v", err)
+	}
+	if !view.ConnectionOK {
+		t.Fatal("connection_ok did not recover after a success")
+	}
+}

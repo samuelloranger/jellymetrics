@@ -108,8 +108,28 @@ func (w *ingestionWiring) Start(ctx context.Context) (bool, error) {
 
 	runner := jobs.NewRunner(w.application.Store())
 	runner.Logger = w.logger
-	if err := service.RegisterJobs(runner); err != nil {
-		return false, fmt.Errorf("wiring: register ingestion jobs: %w", err)
+	// Report Jellyfin reachability from the jobs that talk to it, so Settings
+	// never claims "Connected" from a setup-time result alone.
+	reporter := &connectionReporter{application: w.application, logger: w.logger}
+	for _, job := range service.Jobs() {
+		job := job
+		if job.Type == jobs.TypeSessionSample {
+			// Sampling runs every 20 seconds; a status write per tick would be
+			// churn, and a poll failure already reports the connection.
+			if err := runner.Register(job); err != nil {
+				return false, fmt.Errorf("wiring: register ingestion job %q: %w", job.Type, err)
+			}
+			continue
+		}
+		run := job.Run
+		job.Run = func(ctx context.Context) error {
+			err := run(ctx)
+			reporter.report(ctx, err == nil)
+			return err
+		}
+		if err := runner.Register(job); err != nil {
+			return false, fmt.Errorf("wiring: register ingestion job %q: %w", job.Type, err)
+		}
 	}
 	if err := runner.Register(maintenance.BackupJob(
 		w.application.Store(),
@@ -164,6 +184,35 @@ func (w *ingestionWiring) Runner() *jobs.Runner {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.runner
+}
+
+// connectionReporter mirrors Jellyfin reachability into app_settings, writing
+// only on change so a healthy server costs no writes.
+type connectionReporter struct {
+	application *app.App
+	logger      *slog.Logger
+
+	mu   sync.Mutex
+	last *bool
+}
+
+func (r *connectionReporter) report(ctx context.Context, ok bool) {
+	r.mu.Lock()
+	if r.last != nil && *r.last == ok {
+		r.mu.Unlock()
+		return
+	}
+	r.last = &ok
+	r.mu.Unlock()
+
+	// The job context may be cancelled by a timeout; the status still needs to
+	// land, so detach from cancellation but keep a short bound.
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	if err := r.application.RecordConnectionTest(writeCtx, ok, time.Now()); err != nil {
+		r.logger.Warn("could not record Jellyfin connection status",
+			slog.String("error", err.Error()))
+	}
 }
 
 // jellyfinServerInfo adapts the ingestion client to the narrow interface setup
