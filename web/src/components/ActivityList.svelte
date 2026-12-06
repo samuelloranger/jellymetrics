@@ -48,9 +48,9 @@
           {#if item.series_name}
             <p class="truncate text-[12px] text-muted">{item.series_name}</p>
           {/if}
-          <p class="mt-1 flex items-baseline gap-2 text-[11px] text-faint">
-            <span class="min-w-0 truncate">{item.user_name} · {eventLabel(item)}</span>
-            <span class="shrink-0 tabular">
+          <p class="mt-1 flex flex-wrap items-baseline gap-x-2 text-[11px] text-faint">
+            <span class="whitespace-nowrap">{item.user_name} · {eventLabel(item)}</span>
+            <span class="ml-auto shrink-0 tabular">
               {#if showSource && item.source === 'live'}<span class="text-muted">live · </span>{/if}{formatWhen(
                 item.occurred_at,
               )}
