@@ -9,7 +9,7 @@
     formatWatchTime,
     rangeLabel,
   } from '$lib/format'
-  import type { OverviewResponse, Range } from '$lib/types'
+  import type { OverviewResponse, PeakHoursResponse, Range } from '$lib/types'
   import MetricStrip from '$components/MetricStrip.svelte'
   import Panel from '$components/Panel.svelte'
   import PageState from '$components/PageState.svelte'
@@ -17,12 +17,14 @@
   import CoverageNote from '$components/CoverageNote.svelte'
   import PodiumList from '$components/PodiumList.svelte'
   import ActivityList from '$components/ActivityList.svelte'
+  import PeakHeatmap from '$components/PeakHeatmap.svelte'
   import Icon from '$components/Icon.svelte'
   import { handleRouteClick } from '$lib/router'
 
   let range = $state<Range>('7d')
   let status = $state<'loading' | 'ready' | 'error'>('loading')
   let data = $state<OverviewResponse | null>(null)
+  let peak = $state<PeakHoursResponse | null>(null)
   let failure = $state<unknown>(null)
   let requestId = 0
 
@@ -30,9 +32,15 @@
     const id = ++requestId
     status = 'loading'
     try {
-      const next = await api.overview(range)
+      // Peak hours is a second read; a failure there degrades the block, not
+      // the overview, so it is settled separately.
+      const [next, hours] = await Promise.all([
+        api.overview(range),
+        api.peakHours(range).catch(() => null),
+      ])
       if (id !== requestId) return
       data = next
+      peak = hours
       status = 'ready'
     } catch (error) {
       if (id !== requestId) return
@@ -132,7 +140,7 @@
         {
           label: 'Active viewers',
           value: formatCount(data.metrics.active_viewers),
-          caption: 'Playing right now',
+          caption: 'Watched in this range',
         },
       ]}
     />
@@ -152,6 +160,22 @@
           {/snippet}
           <ActivityList items={data.recent_activity.slice(0, 6)} />
         </Panel>
+
+        {#if peak}
+          <Panel title="Peak hours" description={`Playback starts by weekday and hour in ${peak.timezone}`}>
+            {#snippet actions()}
+              <a
+                href="/insights"
+                data-route
+                onclick={handleRouteClick}
+                class="inline-flex min-h-11 min-w-11 items-center justify-center text-[12px] text-muted hover:text-ink md:min-h-0 md:min-w-0"
+              >
+                Insights
+              </a>
+            {/snippet}
+            <PeakHeatmap cells={peak.cells} peak={peak.peak} timezone={peak.timezone} />
+          </Panel>
+        {/if}
 
         <Panel title="Data coverage" description="What this range can honestly say">
           <CoverageNote coverage={data.coverage} />

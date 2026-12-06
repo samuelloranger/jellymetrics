@@ -50,7 +50,7 @@
 <figure class="m-0">
   <div class="-mx-1 overflow-x-auto px-1">
     <div
-      class="min-w-[520px]"
+      class="min-w-[336px] sm:min-w-[520px]"
       role="img"
       aria-label={`Playback starts by weekday and hour. ${summary}`}
     >
