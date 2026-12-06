@@ -1,0 +1,71 @@
+# Design system
+
+## Direction
+
+True-black flat media UI. Warm near-black ground, lightness-only elevation,
+one projector-amber data hue, Inter, cover art, and a compact watch-podium
+identity. No gradients, glass, glow, widget tiles, or opening modals.
+
+## Tokens
+
+```css
+:root {
+  --ground: #0e0d0c;
+  --surface: #181716;
+  --raised: #2a2a2a;
+  --rule: #242220;
+  --text: #ffffff;
+  --muted: #b4b4b4;
+  --faint: #949494;
+  --accent: #f2b33d;
+  --positive: #c6f24e;
+  --negative: #e5484d;
+  --warning: #e5a93b;
+  --radius-card: 20px;
+  --radius-control: 999px;
+  --gap: 14px;
+  --pad: 22px;
+}
+```
+
+Map these to daisyUI semantic tokens. Do not hard-code hex values in components.
+
+## Type
+
+- Self-host Inter variable with `@fontsource-variable/inter`.
+- Title 20-24px/600, section 16px/600, KPI 24px/500, body 14px/400.
+- Metadata and axis ticks may be 11-12px; primary labels/data are 13-14px.
+- Tabular numerals on every metric, table, and updating value.
+- Sentence case. No tracked uppercase labels.
+
+## Shell
+
+- Desktop: 220px sidebar, fluid canvas, 29-34px gutters.
+- Mobile: fixed four-item bottom navigation with safe-area padding.
+- Active nav changes text brightness, not accent color.
+- Settings is a gear link in the page header.
+- One primary action per screen: inverted white pill.
+
+## Components and states
+
+- Panels use `--surface`, 20px radius, no border or shadow at rest.
+- Separate nested panels with `--raised` or a tone step.
+- Every block has loading, empty, zero, partial, stale, and error states.
+- Missing values render as `—`; zeros render as `0`.
+- Touch targets are at least 44x44px on mobile.
+- Visible focus, reduced-motion support, and no color-only meaning.
+- Charts include accessible text summaries and use one hue.
+
+## Product-specific elements
+
+- Watch podium: rank number, stable user initial, play-count bar, observed time as secondary text.
+- Peak hours: weekday-by-hour heatmap with a text peak summary.
+- Recent activity: cover art, title, user, local time, duration only when observed.
+- Quality: reason, confidence, and evidence facts; never an automatic verdict.
+
+## Reference preview
+
+`https://glim.samlo.cloud/jellyglance-personal-preview/`
+
+The preview uses sample data. Production must render real API data and honest
+coverage labels.

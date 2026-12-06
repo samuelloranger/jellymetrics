@@ -1,0 +1,239 @@
+# API contract
+
+All routes are same-origin. JSON uses snake_case. Timestamps are RFC3339 UTC.
+Private responses send `Cache-Control: no-store`.
+
+## Setup and health
+
+- `GET /healthz` → `{ "status": "ok" }`
+- `GET /readyz` → `{ "status": "ok" | "unavailable", "checks": { ... } }`
+- `GET /api/v1/setup/status` → `SetupStatus`
+- `POST /api/v1/setup` with `SetupRequest` → `SetupResponse`
+
+```ts
+type SetupStatus = {
+  setup_required: boolean;
+  setup_complete: boolean;
+  server_version?: string;
+  tracking_started_at?: string;
+};
+
+type SetupRequest = {
+  bootstrap_code: string;
+  jellyfin_url: string;
+  api_key: string;
+  timezone: string;
+};
+
+type SetupResponse = {
+  ok: boolean;
+  setup_required: boolean;
+  import_started: boolean;
+  server_version: string;
+};
+```
+
+## Overview
+
+`GET /api/v1/overview?range=7d|30d|90d`
+
+```ts
+type OverviewResponse = {
+  range: string;
+  generated_at: string;
+  freshness: {
+    catalog_synced_at?: string;
+    activity_polled_at?: string;
+    history_import_status: "not_started" | "running" | "complete" | "failed";
+    live_tracking_started_at?: string;
+  };
+  coverage: {
+    history_from?: string;
+    history_to?: string;
+    history_status: "observed_range" | "partial" | "prospective_only" | "unsupported";
+    watch_time_status: "not_tracked" | "partial" | "tracked";
+  };
+  metrics: {
+    plays: number;
+    observed_watch_seconds: number;
+    active_viewers: number;
+  };
+  podium: PodiumEntry[];
+  recent_activity: ActivityEntry[];
+  quality: { open_count: number };
+};
+```
+
+## Activity
+
+`GET /api/v1/activity?from=<rfc3339>&to=<rfc3339>&cursor=<opaque>`
+
+```ts
+type ActivityEntry = {
+  id: string;
+  type: "playback_start" | "playback_stop";
+  user_id: string;
+  user_name: string;
+  item_id: string;
+  item_name: string;
+  item_type: string;
+  occurred_at: string;
+  duration_seconds: number | null;
+  source: "activity_log" | "live";
+};
+
+type ActivityResponse = {
+  items: ActivityEntry[];
+  next_cursor: string | null;
+  coverage: Coverage;
+};
+```
+
+Historical entries always return `duration_seconds: null`.
+
+## Insights
+
+`GET /api/v1/podium?range=7d|30d|90d`
+
+```ts
+type PodiumEntry = {
+  user_id: string;
+  user_name: string;
+  plays: number;
+  observed_watch_seconds: number | null;
+};
+
+type PodiumResponse = {
+  range: string;
+  ranking_metric: "plays";
+  entries: PodiumEntry[];
+  coverage: Coverage;
+};
+```
+
+`GET /api/v1/peak-hours?range=7d|30d|90d`
+
+```ts
+type PeakHoursResponse = {
+  range: string;
+  timezone: string;
+  cells: Array<{ weekday: number; hour: number; count: number }>;
+  peak: { weekday: number; hour: number; count: number } | null;
+  coverage: Coverage;
+};
+```
+
+Weekday is 1=Monday through 7=Sunday. Hour is 0-23.
+
+## Catalog
+
+`GET /api/v1/catalog`
+
+```ts
+type CatalogResponse = {
+  total_items: number;
+  by_type: Array<{ type: string; count: number }>;
+  by_resolution: Array<{ resolution: string; count: number }>;
+  metadata_coverage: {
+    resolution_known_percent: number;
+    bitrate_known_percent: number;
+  };
+  last_synced_at?: string;
+};
+```
+
+## Quality
+
+`GET /api/v1/quality?cursor=<opaque>`
+
+```ts
+type QualityFinding = {
+  id: string;
+  item_id: string;
+  item_name: string;
+  item_type: string;
+  reason: string;
+  confidence: "low" | "medium" | "high";
+  score: number;
+  facts: {
+    width?: number;
+    height?: number;
+    bitrate?: number;
+    codec?: string;
+    container?: string;
+  };
+  poster_url?: string;
+};
+
+type QualityResponse = {
+  items: QualityFinding[];
+  next_cursor: string | null;
+};
+```
+
+## History, settings, and sync
+
+- `GET /api/v1/history/status` → `HistoryStatus`
+- `GET /api/v1/settings` → `SettingsResponse`
+- `POST /api/v1/sync` → `SyncResponse`
+- `GET /api/v1/sync/status` → `SyncStatus`
+
+```ts
+type Coverage = {
+  history_from?: string;
+  history_to?: string;
+  history_status: "observed_range" | "partial" | "prospective_only" | "unsupported";
+  watch_time_status: "not_tracked" | "partial" | "tracked";
+};
+
+type HistoryStatus = {
+  source: "jellyfin_activity_log";
+  status: "not_started" | "running" | "complete" | "failed";
+  imported_count: number;
+  oldest_entry_at?: string;
+  newest_entry_at?: string;
+  last_polled_at?: string;
+  tracking_started_at?: string;
+  last_error?: string;
+  gaps: Array<{ from: string; to: string; reason: string }>;
+};
+
+type SettingsResponse = {
+  jellyfin_url: string;
+  server_version: string;
+  timezone: string;
+  setup_complete: boolean;
+  connection_ok: boolean;
+  last_connection_test_at?: string;
+};
+
+type SyncResponse = { job_id: string; status: "running" | "complete" | "failed" };
+type SyncStatus = { current?: JobRun; last?: JobRun };
+type JobRun = {
+  id: string;
+  job_type: string;
+  status: "running" | "complete" | "failed";
+  started_at: string;
+  finished_at?: string;
+  error?: string;
+};
+```
+
+## Image proxy
+
+- `GET /api/v1/images/item/{id}/primary?maxWidth=480`
+- `GET /api/v1/images/user/{id}/primary`
+
+Both are `no-store` and fetch server-side with the Jellyfin key.
+
+## Error shape
+
+```ts
+type ApiError = {
+  error: {
+    code: string;
+    message: string;
+    fields?: Record<string, string>;
+  };
+};
+```

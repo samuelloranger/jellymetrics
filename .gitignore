@@ -1,0 +1,25 @@
+# Build output
+/web/node_modules/
+/web/dist/
+/web/.svelte-kit/
+/coverage.out
+*.test
+*.prof
+
+# Local data and secrets
+/data/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+!.env.example
+
+# Design caches
+/.taste-skill/
+/web/.taste-skill/
+
+# Editor/OS
+.DS_Store
+.idea/
+.vscode/
