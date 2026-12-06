@@ -3,6 +3,7 @@ package analytics
 import (
 	"context"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/samuelloranger/jellymetrics/internal/ports"
@@ -56,6 +57,10 @@ func (s *Service) Overview(ctx context.Context, rangeParam string) (Overview, er
 	if err != nil {
 		return Overview{}, fmt.Errorf("analytics: overview podium: %w", err)
 	}
+	users, err := s.store.ListUsers(ctx)
+	if err != nil {
+		return Overview{}, fmt.Errorf("analytics: overview users: %w", err)
+	}
 	watchedByUser, err := s.store.WatchedSecondsByUserInRange(ctx, window.From, window.To)
 	if err != nil {
 		return Overview{}, fmt.Errorf("analytics: overview per-user time: %w", err)
@@ -77,7 +82,7 @@ func (s *Service) Overview(ctx context.Context, rangeParam string) (Overview, er
 		Plays:                len(plays),
 		ObservedWatchSeconds: watched,
 		ActiveViewers:        viewers,
-		Podium:               podiumEntries(counts, watchedByUser, coverage.WatchTimeStatus, overviewPodiumLimit),
+		Podium:               podiumEntries(withZeroPlayUsers(counts, users), watchedByUser, coverage.WatchTimeStatus, overviewPodiumLimit),
 		RecentActivity:       recent,
 		QualityOpenCount:     openQuality,
 	}, nil
@@ -108,21 +113,56 @@ func (s *Service) Podium(ctx context.Context, rangeParam string) (Podium, error)
 	if err != nil {
 		return Podium{}, fmt.Errorf("analytics: podium plays: %w", err)
 	}
+	users, err := s.store.ListUsers(ctx)
+	if err != nil {
+		return Podium{}, fmt.Errorf("analytics: podium users: %w", err)
+	}
 	watchedByUser, err := s.store.WatchedSecondsByUserInRange(ctx, window.From, window.To)
 	if err != nil {
 		return Podium{}, fmt.Errorf("analytics: podium watch time: %w", err)
 	}
 	return Podium{
 		Range:    string(rng),
-		Entries:  podiumEntries(counts, watchedByUser, coverage.WatchTimeStatus, fullPodiumLimit),
+		Entries:  podiumEntries(withZeroPlayUsers(counts, users), watchedByUser, coverage.WatchTimeStatus, fullPodiumLimit),
 		Coverage: coverage,
 	}, nil
+}
+
+// withZeroPlayUsers adds every known user missing from counts, so the podium
+// lists people with no plays in the range at 0. Ordering matches
+// PlayCountsByUser: plays descending, then name ascending.
+func withZeroPlayUsers(counts, users []UserPlays) []UserPlays {
+	out := make([]UserPlays, 0, len(counts)+len(users))
+	out = append(out, counts...)
+	seen := make(map[string]struct{}, len(counts))
+	for _, row := range counts {
+		seen[row.UserID] = struct{}{}
+	}
+	for _, user := range users {
+		if user.UserID == "" {
+			continue
+		}
+		if _, ok := seen[user.UserID]; ok {
+			continue
+		}
+		out = append(out, user)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Plays != out[j].Plays {
+			return out[i].Plays > out[j].Plays
+		}
+		if out[i].UserName != out[j].UserName {
+			return out[i].UserName < out[j].UserName
+		}
+		return out[i].UserID < out[j].UserID
+	})
+	return out
 }
 
 func podiumEntries(counts []UserPlays, watchedByUser map[string]int64, watchStatus string, limit int) []PodiumEntry {
 	entries := make([]PodiumEntry, 0, len(counts))
 	for _, row := range counts {
-		if row.UserID == "" || row.Plays <= 0 {
+		if row.UserID == "" {
 			continue
 		}
 		entry := PodiumEntry{UserID: row.UserID, UserName: row.UserName, Plays: row.Plays}

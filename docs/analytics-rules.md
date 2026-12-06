@@ -16,11 +16,17 @@
 - Playback stop rows never create plays or duration.
 - Podium ranks by play count descending, then user name ascending. Observed
   watch time is secondary context only.
+- Every synced Jellyfin user appears in the podium, including hidden users and
+  users with zero plays in the range; zero-play rows show `0` plays and `0`
+  observed seconds.
 
 ## Observed watch time
 
 - Only time credited by the session sampler is shown.
 - Imported activity history never contributes duration.
+- One exception: JellyGlance's own measured `PlaybackDuration` was imported once
+  as observed samples (see `docs/jellyglance-import.md`). Those seconds are
+  measurements, not a duration inferred from start/stop pairs.
 - Range totals must use sample timestamps, not session start timestamps, when a
   session crosses a range boundary. Wave 2 may add a sample table and migration
   for this; do not approximate with aggregate session totals.

@@ -226,6 +226,90 @@ func TestPlaysInRangeAcceptsJellyfinActivityTypes(t *testing.T) {
 	}
 }
 
+func TestListUsersReturnsHiddenUsersSortedByName(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	if err := s.UpsertUser(ctx, ports.User{ID: "u2", Name: "zoé", LastSeenAt: time.Now().UTC()}); err != nil {
+		t.Fatalf("UpsertUser: %v", err)
+	}
+	if err := s.UpsertUser(ctx, ports.User{ID: "u1", Name: "Adam", IsHidden: true, LastSeenAt: time.Now().UTC()}); err != nil {
+		t.Fatalf("UpsertUser: %v", err)
+	}
+
+	users, err := s.ListUsers(ctx)
+	if err != nil {
+		t.Fatalf("ListUsers: %v", err)
+	}
+	if len(users) != 2 || users[0].UserID != "u1" || users[1].UserID != "u2" {
+		t.Fatalf("users = %#v, want every user including hidden, sorted by name", users)
+	}
+	if users[0].Plays != 0 {
+		t.Fatalf("plays = %d, want zero for a user row", users[0].Plays)
+	}
+}
+
+func TestActivityAndQualityRowsCarrySeriesName(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	base := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	if _, err := s.UpsertCatalogItems(ctx, []CatalogItem{
+		{ID: "series-1", Type: "Series", Name: "Le calendrier de l'avent"},
+		{ID: "ep-1", Type: "Episode", Name: "5 décembre", SeriesID: "series-1", Width: 640, Height: 352},
+		{ID: "movie-1", Type: "Movie", Name: "Solo movie", Width: 640, Height: 352},
+	}, base); err != nil {
+		t.Fatalf("UpsertCatalogItems: %v", err)
+	}
+	if _, err := s.InsertActivityEntries(ctx, []ports.ActivityEntry{
+		{SourceKey: "ep-start", Type: "VideoPlayback", UserID: "user-1", ItemID: "ep-1", OccurredAt: base},
+		{SourceKey: "mv-start", Type: "VideoPlayback", UserID: "user-1", ItemID: "movie-1", OccurredAt: base.Add(time.Minute)},
+	}); err != nil {
+		t.Fatalf("InsertActivityEntries: %v", err)
+	}
+
+	rows, err := s.ActivityRowsInRange(ctx, base.Add(-time.Hour), base.Add(time.Hour))
+	if err != nil {
+		t.Fatalf("ActivityRowsInRange: %v", err)
+	}
+	byItem := map[string]analytics.ActivityRow{}
+	for _, row := range rows {
+		byItem[row.ItemID] = row
+	}
+	if got := byItem["ep-1"].SeriesName; got != "Le calendrier de l'avent" {
+		t.Fatalf("episode series name = %q, want the parent show", got)
+	}
+	if got := byItem["movie-1"].SeriesName; got != "" {
+		t.Fatalf("movie series name = %q, want empty", got)
+	}
+
+	facts, err := s.MediaFacts(ctx)
+	if err != nil {
+		t.Fatalf("MediaFacts: %v", err)
+	}
+	findings := []quality.Finding{}
+	for _, fact := range facts {
+		findings = append(findings, quality.Evaluate(fact)...)
+	}
+	if err := s.ReplaceQualityFindings(ctx, findings, quality.RulesVersion, base); err != nil {
+		t.Fatalf("ReplaceQualityFindings: %v", err)
+	}
+	stored, err := s.QualityFindings(ctx)
+	if err != nil {
+		t.Fatalf("QualityFindings: %v", err)
+	}
+	if len(stored) == 0 {
+		t.Fatal("expected findings for the 640px items")
+	}
+	for _, finding := range stored {
+		want := ""
+		if finding.ItemID == "ep-1" {
+			want = "Le calendrier de l'avent"
+		}
+		if finding.SeriesName != want {
+			t.Fatalf("finding for %s series name = %q, want %q", finding.ItemID, finding.SeriesName, want)
+		}
+	}
+}
+
 func TestPeakHoursInRangeBucketsLocalTime(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)

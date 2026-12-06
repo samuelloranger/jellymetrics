@@ -46,6 +46,7 @@ export type ActivityEntry = {
   item_id: string
   item_name: string
   item_type: string
+  series_name: string
   occurred_at: string
   duration_seconds: number | null
   source: 'activity_log' | 'live'
@@ -110,6 +111,7 @@ export type QualityFinding = {
   item_id: string
   item_name: string
   item_type: string
+  series_name: string
   reason: string
   confidence: 'low' | 'medium' | 'high'
   score: number

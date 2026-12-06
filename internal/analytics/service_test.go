@@ -22,6 +22,7 @@ type fakeStore struct {
 	watched       int64
 	watchedByUser map[string]int64
 	playCounts    []UserPlays
+	users         []UserPlays
 	peak          []PeakCell
 
 	counts       CatalogCounts
@@ -82,6 +83,10 @@ func (f *fakeStore) WatchedSecondsByUserInRange(context.Context, time.Time, time
 
 func (f *fakeStore) PlayCountsByUser(context.Context, time.Time, time.Time) ([]UserPlays, error) {
 	return f.playCounts, f.err
+}
+
+func (f *fakeStore) ListUsers(context.Context) ([]UserPlays, error) {
+	return f.users, f.err
 }
 
 func (f *fakeStore) PeakHoursInRange(context.Context, time.Time, time.Time, *time.Location) ([]PeakCell, error) {
@@ -160,8 +165,11 @@ func TestOverview(t *testing.T) {
 	if view.Freshness.LiveTrackingStartedAt == nil || view.Freshness.HistoryImportStatus != HistoryStatusComplete {
 		t.Fatalf("freshness = %#v", view.Freshness)
 	}
-	if len(view.Podium) != 1 || view.Podium[0].UserID != "u1" {
+	if len(view.Podium) != 2 || view.Podium[0].UserID != "u1" || view.Podium[1].UserID != "ghost" {
 		t.Fatalf("podium = %#v", view.Podium)
+	}
+	if view.Podium[1].Plays != 0 || view.Podium[1].ObservedWatchSeconds == nil || *view.Podium[1].ObservedWatchSeconds != 0 {
+		t.Fatalf("zero-play podium row = %#v", view.Podium[1])
 	}
 	if view.Podium[0].ObservedWatchSeconds == nil || *view.Podium[0].ObservedWatchSeconds != 3600 {
 		t.Fatalf("podium watch time = %v", view.Podium[0].ObservedWatchSeconds)
@@ -209,6 +217,35 @@ func TestPodiumLimit(t *testing.T) {
 	}
 	if len(view.Entries) != fullPodiumLimit {
 		t.Fatalf("entries = %d, want %d", len(view.Entries), fullPodiumLimit)
+	}
+}
+
+func TestPodiumIncludesUsersWithNoPlays(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	store := newServiceTestStore(now)
+	store.playCounts = []UserPlays{{UserID: "u1", UserName: "Alice", Plays: 4}}
+	store.users = []UserPlays{
+		{UserID: "u2", UserName: "Bob"},
+		{UserID: "u1", UserName: "Alice"},
+		{UserID: "u3", UserName: "Carol"},
+	}
+	store.watchedByUser = map[string]int64{"u1": 120}
+
+	view, err := newTestService(store, now).Podium(context.Background(), "7d")
+	if err != nil {
+		t.Fatalf("Podium: %v", err)
+	}
+	if len(view.Entries) != 3 {
+		t.Fatalf("entries = %#v, want every user", view.Entries)
+	}
+	if view.Entries[0].UserID != "u1" || view.Entries[0].Plays != 4 {
+		t.Fatalf("first entry = %#v", view.Entries[0])
+	}
+	if view.Entries[1].UserID != "u2" || view.Entries[1].Plays != 0 || view.Entries[2].UserID != "u3" || view.Entries[2].Plays != 0 {
+		t.Fatalf("zero-play entries = %#v", view.Entries[1:])
+	}
+	if view.Entries[1].ObservedWatchSeconds == nil || *view.Entries[1].ObservedWatchSeconds != 0 {
+		t.Fatalf("zero-play watch time = %v", view.Entries[1].ObservedWatchSeconds)
 	}
 }
 

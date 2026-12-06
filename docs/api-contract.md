@@ -77,6 +77,7 @@ type ActivityEntry = {
   item_id: string;
   item_name: string;
   item_type: string;
+  series_name: string;
   occurred_at: string;
   duration_seconds: number | null;
   source: "activity_log" | "live";
@@ -87,6 +88,9 @@ type ActivityResponse = {
   next_cursor: string | null;
   coverage: Coverage;
 };
+
+`series_name` is the parent show for an episode and an empty string for a movie
+or an episode whose series row is not in the synced catalog.
 ```
 
 Historical entries always return `duration_seconds: null`.
@@ -110,6 +114,9 @@ type PodiumResponse = {
   coverage: Coverage;
 };
 ```
+
+Every synced user is present, including hidden users and users with zero plays
+in the range (sorted after the playing users, 0 plays, 0 watched seconds).
 
 `GET /api/v1/peak-hours?range=7d|30d|90d`
 
@@ -152,6 +159,7 @@ type QualityFinding = {
   item_id: string;
   item_name: string;
   item_type: string;
+  series_name: string;
   reason: string;
   confidence: "low" | "medium" | "high";
   score: number;
@@ -170,6 +178,9 @@ type QualityResponse = {
   next_cursor: string | null;
 };
 ```
+
+`series_name` follows the activity rule: the parent show for an episode, empty
+for a movie.
 
 ## History, settings, and sync
 

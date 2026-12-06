@@ -80,6 +80,7 @@ type activityEntryDTO struct {
 	ItemID          string `json:"item_id"`
 	ItemName        string `json:"item_name"`
 	ItemType        string `json:"item_type"`
+	SeriesName      string `json:"series_name"`
 	OccurredAt      string `json:"occurred_at"`
 	DurationSeconds *int64 `json:"duration_seconds"`
 	Source          string `json:"source"`
@@ -155,6 +156,7 @@ type qualityFindingDTO struct {
 	ItemID     string        `json:"item_id"`
 	ItemName   string        `json:"item_name"`
 	ItemType   string        `json:"item_type"`
+	SeriesName string        `json:"series_name"`
 	Reason     string        `json:"reason"`
 	Confidence string        `json:"confidence"`
 	Score      int           `json:"score"`
@@ -338,6 +340,7 @@ func (h *handlers) quality(w http.ResponseWriter, r *http.Request) {
 			ItemID:     finding.ItemID,
 			ItemName:   fallback(finding.ItemName, "Unknown item"),
 			ItemType:   fallback(finding.ItemType, "Unknown"),
+			SeriesName: finding.SeriesName,
 			Reason:     finding.Reason,
 			Confidence: finding.Confidence,
 			Score:      finding.Score,
@@ -449,6 +452,7 @@ func activityRowsToDTO(rows []analytics.ActivityRow) []activityEntryDTO {
 			ItemID:          row.ItemID,
 			ItemName:        fallback(row.ItemName, "Unknown item"),
 			ItemType:        fallback(row.ItemType, "Unknown"),
+			SeriesName:      row.SeriesName,
 			OccurredAt:      formatTimestamp(row.OccurredAt),
 			DurationSeconds: row.DurationSeconds,
 			Source:          row.Source,

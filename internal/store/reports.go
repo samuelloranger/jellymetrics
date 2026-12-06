@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -222,6 +223,30 @@ func (s *Store) PlayCountsByUser(ctx context.Context, from, to time.Time) ([]ana
 	return out, nil
 }
 
+// ListUsers returns every synced Jellyfin user as a zero-play row so the podium
+// can show people with no plays in the range. Hidden users are included: the
+// household asked to see everyone.
+func (s *Store) ListUsers(ctx context.Context) ([]analytics.UserPlays, error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT id, name FROM users ORDER BY name ASC, id ASC`)
+	if err != nil {
+		return nil, fmt.Errorf("store: list users: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	users := []analytics.UserPlays{}
+	for rows.Next() {
+		var user analytics.UserPlays
+		if err := rows.Scan(&user.UserID, &user.UserName); err != nil {
+			return nil, fmt.Errorf("store: scan user: %w", err)
+		}
+		users = append(users, user)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate users: %w", err)
+	}
+	return users, nil
+}
+
 // PeakHoursInRange buckets deduplicated play starts by local weekday and hour
 // and always returns all 168 cells.
 func (s *Store) PeakHoursInRange(ctx context.Context, from, to time.Time, loc *time.Location) ([]analytics.PeakCell, error) {
@@ -358,9 +383,11 @@ func (s *Store) CountQualityFindings(ctx context.Context) (int, error) {
 func (s *Store) QualityFindings(ctx context.Context) ([]quality.Finding, error) {
 	rows, err := s.read.QueryContext(ctx, `
 		SELECT f.id, f.item_id, COALESCE(m.name, ''), COALESCE(m.type, ''),
+		       COALESCE(series.name, ''),
 		       f.rule_id, f.rule_version, f.confidence, f.score, f.reason, f.facts_json
 		FROM quality_findings f
-		LEFT JOIN media_items m ON m.id = f.item_id`)
+		LEFT JOIN media_items m ON m.id = f.item_id
+		LEFT JOIN media_items series ON series.id = m.series_id`)
 	if err != nil {
 		return nil, fmt.Errorf("store: list quality findings: %w", err)
 	}
@@ -373,8 +400,8 @@ func (s *Store) QualityFindings(ctx context.Context) ([]quality.Finding, error) 
 			factsRaw string
 		)
 		if err := rows.Scan(&finding.ID, &finding.ItemID, &finding.ItemName, &finding.ItemType,
-			&finding.RuleID, &finding.RuleVersion, &finding.Confidence, &finding.Score,
-			&finding.Reason, &factsRaw); err != nil {
+			&finding.SeriesName, &finding.RuleID, &finding.RuleVersion, &finding.Confidence,
+			&finding.Score, &finding.Reason, &factsRaw); err != nil {
 			return nil, fmt.Errorf("store: scan quality finding: %w", err)
 		}
 		if factsRaw != "" {
@@ -425,10 +452,11 @@ func (s *Store) activityStarts(ctx context.Context, from, to *time.Time, limit i
 	query, args := activityQuery(`
 		SELECT a.source_entry_key, COALESCE(a.user_id, ''), COALESCE(u.name, ''),
 		       COALESCE(a.item_id, ''), COALESCE(m.name, ''), COALESCE(m.type, ''),
-		       a.occurred_at
+		       COALESCE(series.name, ''), a.occurred_at
 		FROM activity_log_entries a
 		LEFT JOIN users u ON u.id = a.user_id
-		LEFT JOIN media_items m ON m.id = a.item_id`,
+		LEFT JOIN media_items m ON m.id = a.item_id
+		LEFT JOIN media_items series ON series.id = m.series_id`,
 		`REPLACE(LOWER(a.type), '_', '.') IN ('playback.start', 'videoplayback')`, from, to, limit)
 	rows, err := s.read.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -443,7 +471,7 @@ func (s *Store) activityStarts(ctx context.Context, from, to *time.Time, limit i
 			occurred string
 		)
 		if err := rows.Scan(&play.ID, &play.UserID, &play.UserName, &play.ItemID,
-			&play.ItemName, &play.ItemType, &occurred); err != nil {
+			&play.ItemName, &play.ItemType, &play.SeriesName, &occurred); err != nil {
 			return nil, fmt.Errorf("store: scan activity start: %w", err)
 		}
 		if play.StartAt, err = parseTime(occurred); err != nil {
@@ -458,15 +486,44 @@ func (s *Store) activityStarts(ctx context.Context, from, to *time.Time, limit i
 	return plays, nil
 }
 
+// LatestActivityStartBefore returns the newest activity-log playback start for
+// one user and item in [since, before). It anchors an imported session to the
+// play the activity log already counts, so the session is deduplicated instead
+// of adding a second play.
+func (s *Store) LatestActivityStartBefore(ctx context.Context, userID, itemID string, since, before time.Time) (time.Time, bool, error) {
+	var occurred string
+	err := s.read.QueryRowContext(ctx, `
+		SELECT a.occurred_at
+		FROM activity_log_entries a
+		WHERE COALESCE(a.user_id, '') = ? AND COALESCE(a.item_id, '')
+		  AND REPLACE(LOWER(a.type), '_', '.') IN ('playback.start', 'videoplayback')
+		  AND `+tsExpr("a.occurred_at")+` >= ? AND `+tsExpr("a.occurred_at")+` < ?
+		ORDER BY `+tsExpr("a.occurred_at")+` DESC
+		LIMIT 1`,
+		userID, itemID, rangeBound(since), rangeBound(before)).Scan(&occurred)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("store: read activity start near %s: %w", before.Format(time.RFC3339), err)
+	}
+	start, err := parseTime(occurred)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return start, true, nil
+}
+
 // activityEvents reads activity-log playback starts and stops, newest first.
 func (s *Store) activityEvents(ctx context.Context, from, to *time.Time) ([]analytics.ActivityRow, error) {
 	query, args := activityQuery(`
 		SELECT a.source_entry_key, a.type, COALESCE(a.user_id, ''), COALESCE(u.name, ''),
 		       COALESCE(a.item_id, ''), COALESCE(m.name, ''), COALESCE(m.type, ''),
-		       a.occurred_at
+		       COALESCE(series.name, ''), a.occurred_at
 		FROM activity_log_entries a
 		LEFT JOIN users u ON u.id = a.user_id
-		LEFT JOIN media_items m ON m.id = a.item_id`,
+		LEFT JOIN media_items m ON m.id = a.item_id
+		LEFT JOIN media_items series ON series.id = m.series_id`,
 		`REPLACE(LOWER(a.type), '_', '.') IN ('playback.start', 'playback.stop', 'videoplayback', 'videoplaybackstopped')`, from, to, 0)
 	rows, err := s.read.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -482,7 +539,7 @@ func (s *Store) activityEvents(ctx context.Context, from, to *time.Time) ([]anal
 			occurred string
 		)
 		if err := rows.Scan(&row.ID, &rawType, &row.UserID, &row.UserName, &row.ItemID,
-			&row.ItemName, &row.ItemType, &occurred); err != nil {
+			&row.ItemName, &row.ItemType, &row.SeriesName, &occurred); err != nil {
 			return nil, fmt.Errorf("store: scan activity event: %w", err)
 		}
 		row.Type = playbackEventName(rawType)
@@ -536,11 +593,12 @@ func (s *Store) livePlays(ctx context.Context, from, to *time.Time, limit int) (
 	}
 	query := `
 		SELECT s.session_key, s.user_id, COALESCE(u.name, ''), s.item_id,
-		       COALESCE(m.name, ''), COALESCE(m.type, ''), s.started_at,
-		       COALESCE(o.seconds, 0)
+		       COALESCE(m.name, ''), COALESCE(m.type, ''), COALESCE(series.name, ''),
+		       s.started_at, COALESCE(o.seconds, 0)
 		FROM observed_sessions s
 		LEFT JOIN users u ON u.id = s.user_id
 		LEFT JOIN media_items m ON m.id = s.item_id
+		LEFT JOIN media_items series ON series.id = m.series_id
 		LEFT JOIN (
 			SELECT session_key, SUM(credited_seconds) AS seconds
 			FROM observed_samples
@@ -569,7 +627,7 @@ func (s *Store) livePlays(ctx context.Context, from, to *time.Time, limit int) (
 			observed int64
 		)
 		if err := rows.Scan(&play.SessionKey, &play.UserID, &play.UserName, &play.ItemID,
-			&play.ItemName, &play.ItemType, &started, &observed); err != nil {
+			&play.ItemName, &play.ItemType, &play.SeriesName, &started, &observed); err != nil {
 			return nil, fmt.Errorf("store: scan live play: %w", err)
 		}
 		if play.StartAt, err = parseTime(started); err != nil {
@@ -621,6 +679,7 @@ func playToActivityRow(play analytics.Play) analytics.ActivityRow {
 		ItemID:          play.ItemID,
 		ItemName:        play.ItemName,
 		ItemType:        play.ItemType,
+		SeriesName:      play.SeriesName,
 		OccurredAt:      play.StartAt,
 		DurationSeconds: play.ObservedSeconds,
 		Source:          play.Source,

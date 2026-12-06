@@ -118,6 +118,9 @@
                   <p class="truncate text-[14px] font-medium text-ink">{finding.item_name}</p>
                   <span class="text-[11px] text-muted">{confidenceLabel[finding.confidence]}</span>
                 </div>
+                {#if finding.series_name}
+                  <p class="truncate text-[12px] text-faint">{finding.series_name}</p>
+                {/if}
                 <p class="mt-1 text-[13px] text-muted">{finding.reason}</p>
                 {#if facts(finding).length > 0}
                   <p class="mt-1 flex flex-wrap gap-x-2 text-[11px] text-faint">

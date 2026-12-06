@@ -52,10 +52,12 @@ type Facts struct {
 // Finding is one explainable rule hit. The id is stable across recomputes so a
 // client can keep selection while scores change.
 type Finding struct {
-	ID          string
-	ItemID      string
-	ItemName    string
-	ItemType    string
+	ID       string
+	ItemID   string
+	ItemName string
+	ItemType string
+	// SeriesName is the parent show for episodes; empty for movies.
+	SeriesName  string
 	RuleID      string
 	RuleVersion string
 	Confidence  string

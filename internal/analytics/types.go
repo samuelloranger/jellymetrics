@@ -52,12 +52,15 @@ const (
 
 // Play is one unique playback start after live/activity-log deduplication.
 type Play struct {
-	ID         string
-	UserID     string
-	UserName   string
-	ItemID     string
-	ItemName   string
-	ItemType   string
+	ID       string
+	UserID   string
+	UserName string
+	ItemID   string
+	ItemName string
+	ItemType string
+	// SeriesName is the parent show for episodes; empty for movies and for
+	// episodes whose series row is not in the catalog yet.
+	SeriesName string
 	StartAt    time.Time
 	Source     string
 	SessionKey string
@@ -76,6 +79,7 @@ type ActivityRow struct {
 	ItemID          string
 	ItemName        string
 	ItemType        string
+	SeriesName      string
 	OccurredAt      time.Time
 	DurationSeconds *int64
 	Source          string
@@ -229,6 +233,7 @@ type Store interface {
 	WatchedSecondsInRange(ctx context.Context, from, to time.Time) (int64, error)
 	WatchedSecondsByUserInRange(ctx context.Context, from, to time.Time) (map[string]int64, error)
 	PlayCountsByUser(ctx context.Context, from, to time.Time) ([]UserPlays, error)
+	ListUsers(ctx context.Context) ([]UserPlays, error)
 	PeakHoursInRange(ctx context.Context, from, to time.Time, loc *time.Location) ([]PeakCell, error)
 	CatalogCounts(ctx context.Context) (CatalogCounts, error)
 	CountQualityFindings(ctx context.Context) (int, error)

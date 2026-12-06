@@ -39,7 +39,11 @@
             <span>{item.type === 'playback_start' ? 'started' : 'stopped'}</span>
           </p>
           <p class="mt-0.5 truncate text-[11px] text-faint">
-            {item.item_type}
+            {#if item.series_name}
+              <span>{item.series_name}</span>
+              <span aria-hidden="true">·</span>
+            {/if}
+            <span>{item.item_type}</span>
             {#if showSource}
               <span aria-hidden="true">·</span>
               <span>{item.source === 'live' ? 'live sample' : 'activity log'}</span>
