@@ -107,6 +107,12 @@ func Import(ctx context.Context, store Store, entries []Entry, dryRun bool) (Res
 			if err != nil {
 				return result, fmt.Errorf("jellyglance: resolve item %q: %w", entry.ItemID, err)
 			}
+			// The resolved episode (when the row stored a series id) is the item
+			// the sample belongs to; the series row would label the time wrongly.
+			sampleItemID := itemIDs[0]
+			if len(itemIDs) > 1 {
+				sampleItemID = itemIDs[1]
+			}
 			matched, ok, err := store.LatestActivityStartBefore(ctx, entry.UserID, itemIDs,
 				entry.EndedAt.Add(-matchWindow), entry.EndedAt.Add(2*time.Minute))
 			if err != nil {
@@ -118,7 +124,7 @@ func Import(ctx context.Context, store Store, entries []Entry, dryRun bool) (Res
 				result.Matched++
 				start = matched
 			}
-			if err := writeSamples(ctx, store, entry, start); err != nil {
+			if err := writeSamples(ctx, store, entry, sampleItemID, start); err != nil {
 				return result, err
 			}
 		}
@@ -150,7 +156,7 @@ func sessionStart(entry Entry) (time.Time, string) {
 // writeSamples spreads one measured duration across one-minute samples. The
 // cumulative totals mirror the live sampler, so the store credits each delta and
 // a re-run credits nothing.
-func writeSamples(ctx context.Context, store Store, entry Entry, start time.Time) error {
+func writeSamples(ctx context.Context, store Store, entry Entry, itemID string, start time.Time) error {
 	remaining := entry.DurationSeconds
 	var credited int64
 	at := start
@@ -166,7 +172,7 @@ func writeSamples(ctx context.Context, store Store, entry Entry, start time.Time
 		err := store.SaveObservedSample(ctx, ports.ObservedSample{
 			SessionKey:      SessionKeyPrefix + entry.ID,
 			UserID:          entry.UserID,
-			ItemID:          entry.ItemID,
+			ItemID:          itemID,
 			SampleAt:        at,
 			ObservedSeconds: credited,
 			PlayMethod:      entry.PlayMethod,
