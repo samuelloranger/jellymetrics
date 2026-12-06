@@ -63,6 +63,15 @@ Map these to daisyUI semantic tokens. Do not hard-code hex values in components.
 - Recent activity: cover art, title, user, local time, duration only when observed.
 - Quality: reason, confidence, and evidence facts; never an automatic verdict.
 
+## Brand assets
+
+Approved mark: **Swept Fin**. Source SVGs live in `brand/`:
+
+- `brand/jellymetrics-mark.svg` — amber mark for dark surfaces.
+- `brand/jellymetrics-icon.svg` — PWA/app icon source.
+
+The mark is a new curved play-fin shape, not Jellyfin's nested-triangle logo.
+
 ## Reference preview
 
 `https://glim.samlo.cloud/jellyglance-personal-preview/`

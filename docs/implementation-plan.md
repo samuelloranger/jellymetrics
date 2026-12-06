@@ -79,7 +79,7 @@ go test -race ./...
 go vet ./...
 cd web && bun install --frozen-lockfile && bun run build
 cd web && bun run test
-docker build -t jellyglance-personal:test .
+docker build -t jellymetrics:test .
 ```
 
 Additional checks:
