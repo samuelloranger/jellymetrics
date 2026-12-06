@@ -32,6 +32,9 @@ type Deps struct {
 	Ready        func(ctx context.Context) (checks map[string]string, ok bool)
 	Logger       *slog.Logger
 	AllowedHosts []string
+	// Static serves the embedded frontend for every non-API path. Nil keeps the
+	// plain 404 used by tests that only exercise the API.
+	Static http.Handler
 }
 
 // New builds the routing table and middleware chain.
@@ -88,6 +91,9 @@ func (h *handlers) notFound(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "No such endpoint.", nil)
 		return
 	}
-	// The frontend lane replaces this with embedded assets at integration.
+	if h.deps.Static != nil {
+		h.deps.Static.ServeHTTP(w, r)
+		return
+	}
 	http.NotFound(w, r)
 }

@@ -15,6 +15,8 @@ import (
 
 	"github.com/samuelloranger/jellymetrics/internal/app"
 	"github.com/samuelloranger/jellymetrics/internal/httpapi"
+	"github.com/samuelloranger/jellymetrics/internal/webui"
+	"github.com/samuelloranger/jellymetrics/web"
 )
 
 const shutdownTimeout = 15 * time.Second
@@ -72,6 +74,7 @@ func runServe(args []string, stderr io.Writer) error {
 		Ready:        application.Readiness,
 		Logger:       logger,
 		AllowedHosts: cfg.AllowedHosts,
+		Static:       webui.New(web.Dist),
 	})
 
 	server := &http.Server{
