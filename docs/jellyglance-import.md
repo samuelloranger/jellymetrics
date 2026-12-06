@@ -13,6 +13,10 @@ session with one-minute samples, the same granularity as the live sampler.
 - Play counts do not change. Every play already exists in the activity log, and
   the importer anchors each session to the matching playback start so the
   two-minute dedupe applies.
+- JellyGlance stores the **series id** for episodes (its now-playing payload
+  carries the series while the name is the episode). The importer resolves the
+  series id to the episode with the same name before matching, so those
+  sessions anchor like any other.
 - Sessions with no matching activity-log start use `end - duration` and still
   count as a play, so verify the "used end minus duration" count is 0 after the
   first run.

@@ -310,6 +310,56 @@ func TestActivityAndQualityRowsCarrySeriesName(t *testing.T) {
 	}
 }
 
+func TestPlaybackItemIDsResolvesSeriesToEpisode(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	base := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	if _, err := s.UpsertCatalogItems(ctx, []CatalogItem{
+		{ID: "series-1", Type: "Series", Name: "Le calendrier de l'avent"},
+		{ID: "ep-1", Type: "Episode", Name: "5 décembre", SeriesID: "series-1"},
+		{ID: "movie-1", Type: "Movie", Name: "Solo movie"},
+	}, base); err != nil {
+		t.Fatalf("UpsertCatalogItems: %v", err)
+	}
+	if _, err := s.InsertActivityEntries(ctx, []ports.ActivityEntry{
+		{SourceKey: "ep-start", Type: "VideoPlayback", UserID: "user-1", ItemID: "ep-1", OccurredAt: base},
+	}); err != nil {
+		t.Fatalf("InsertActivityEntries: %v", err)
+	}
+	mustUpsertUser(t, s, "user-1", "Alice")
+
+	// JellyGlance stores the series id; the episode shares the name.
+	ids, err := s.PlaybackItemIDs(ctx, "series-1", "5 décembre")
+	if err != nil {
+		t.Fatalf("PlaybackItemIDs: %v", err)
+	}
+	if len(ids) != 2 || ids[0] != "series-1" || ids[1] != "ep-1" {
+		t.Fatalf("ids = %#v, want the series and its matching episode", ids)
+	}
+	movieIDs, err := s.PlaybackItemIDs(ctx, "movie-1", "Solo movie")
+	if err != nil {
+		t.Fatalf("PlaybackItemIDs movie: %v", err)
+	}
+	if len(movieIDs) != 1 || movieIDs[0] != "movie-1" {
+		t.Fatalf("movie ids = %#v", movieIDs)
+	}
+
+	start, ok, err := s.LatestActivityStartBefore(ctx, "user-1", ids, base.Add(-time.Hour), base.Add(time.Hour))
+	if err != nil {
+		t.Fatalf("LatestActivityStartBefore: %v", err)
+	}
+	if !ok || !start.Equal(base) {
+		t.Fatalf("start = %v ok=%v, want %v", start, ok, base)
+	}
+
+	if known, err := s.HasUser(ctx, "user-1"); err != nil || !known {
+		t.Fatalf("HasUser known = %v err = %v", known, err)
+	}
+	if known, err := s.HasUser(ctx, "0"); err != nil || known {
+		t.Fatalf("HasUser placeholder = %v err = %v", known, err)
+	}
+}
+
 func TestPeakHoursInRangeBucketsLocalTime(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)

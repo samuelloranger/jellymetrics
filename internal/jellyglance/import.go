@@ -54,9 +54,13 @@ type Entry struct {
 
 // Store is the persistence surface the import needs.
 type Store interface {
+	// HasUser reports whether the user exists in the synced users table.
+	HasUser(ctx context.Context, userID string) (bool, error)
+	// PlaybackItemIDs resolves the catalog ids a session may reference.
+	PlaybackItemIDs(ctx context.Context, itemID, itemName string) ([]string, error)
 	// LatestActivityStartBefore returns the newest activity-log playback start
-	// for user and item inside [since, before).
-	LatestActivityStartBefore(ctx context.Context, userID, itemID string, since, before time.Time) (time.Time, bool, error)
+	// for user across itemIDs inside [since, before).
+	LatestActivityStartBefore(ctx context.Context, userID string, itemIDs []string, since, before time.Time) (time.Time, bool, error)
 	SaveObservedSample(ctx context.Context, sample ports.ObservedSample) error
 }
 
@@ -91,7 +95,19 @@ func Import(ctx context.Context, store Store, entries []Entry, dryRun bool) (Res
 		}
 
 		if !dryRun {
-			matched, ok, err := store.LatestActivityStartBefore(ctx, entry.UserID, entry.ItemID,
+			known, err := store.HasUser(ctx, entry.UserID)
+			if err != nil {
+				return result, fmt.Errorf("jellyglance: check user %q: %w", entry.UserID, err)
+			}
+			if !known {
+				result.Skipped++
+				continue
+			}
+			itemIDs, err := store.PlaybackItemIDs(ctx, entry.ItemID, entry.ItemName)
+			if err != nil {
+				return result, fmt.Errorf("jellyglance: resolve item %q: %w", entry.ItemID, err)
+			}
+			matched, ok, err := store.LatestActivityStartBefore(ctx, entry.UserID, itemIDs,
 				entry.EndedAt.Add(-matchWindow), entry.EndedAt.Add(2*time.Minute))
 			if err != nil {
 				return result, fmt.Errorf("jellyglance: match %q: %w", entry.ID, err)

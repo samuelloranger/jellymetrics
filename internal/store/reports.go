@@ -487,20 +487,31 @@ func (s *Store) activityStarts(ctx context.Context, from, to *time.Time, limit i
 }
 
 // LatestActivityStartBefore returns the newest activity-log playback start for
-// one user and item in [since, before). It anchors an imported session to the
-// play the activity log already counts, so the session is deduplicated instead
-// of adding a second play.
-func (s *Store) LatestActivityStartBefore(ctx context.Context, userID, itemID string, since, before time.Time) (time.Time, bool, error) {
+// one user across itemIDs in [since, before). It anchors an imported session to
+// the play the activity log already counts, so the session is deduplicated
+// instead of adding a second play.
+func (s *Store) LatestActivityStartBefore(ctx context.Context, userID string, itemIDs []string, since, before time.Time) (time.Time, bool, error) {
+	if userID == "" || len(itemIDs) == 0 {
+		return time.Time{}, false, nil
+	}
+	args := make([]any, 0, len(itemIDs)+3)
+	args = append(args, userID)
+	for _, id := range itemIDs {
+		args = append(args, id)
+	}
+	args = append(args, rangeBound(since), rangeBound(before))
+
 	var occurred string
 	err := s.read.QueryRowContext(ctx, `
 		SELECT a.occurred_at
 		FROM activity_log_entries a
-		WHERE COALESCE(a.user_id, '') = ? AND COALESCE(a.item_id, '')
+		WHERE COALESCE(a.user_id, '') = ?
+		  AND a.item_id IN (?`+strings.Repeat(", ?", len(itemIDs)-1)+`)
 		  AND REPLACE(LOWER(a.type), '_', '.') IN ('playback.start', 'videoplayback')
 		  AND `+tsExpr("a.occurred_at")+` >= ? AND `+tsExpr("a.occurred_at")+` < ?
 		ORDER BY `+tsExpr("a.occurred_at")+` DESC
 		LIMIT 1`,
-		userID, itemID, rangeBound(since), rangeBound(before)).Scan(&occurred)
+		args...).Scan(&occurred)
 	if errors.Is(err, sql.ErrNoRows) {
 		return time.Time{}, false, nil
 	}
@@ -512,6 +523,49 @@ func (s *Store) LatestActivityStartBefore(ctx context.Context, userID, itemID st
 		return time.Time{}, false, err
 	}
 	return start, true, nil
+}
+
+// PlaybackItemIDs resolves the catalog ids a session may reference. JellyGlance
+// stores the series id for episodes (its now-playing payload carries the series
+// while the name is the episode), so the episode of that series with the same
+// name is a second candidate. Movies keep just their own id.
+func (s *Store) PlaybackItemIDs(ctx context.Context, itemID, itemName string) ([]string, error) {
+	ids := []string{itemID}
+	rows, err := s.read.QueryContext(ctx, `
+		SELECT id FROM media_items
+		WHERE type = 'Episode' AND series_id = ? AND name = ?`,
+		itemID, itemName)
+	if err != nil {
+		return nil, fmt.Errorf("store: resolve episode ids for series %q: %w", itemID, err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("store: scan episode id: %w", err)
+		}
+		if id != itemID {
+			ids = append(ids, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate episode ids: %w", err)
+	}
+	return ids, nil
+}
+
+// HasUser reports whether the synced users table knows this id, so an import
+// never writes a session for a placeholder or deleted account.
+func (s *Store) HasUser(ctx context.Context, userID string) (bool, error) {
+	var one int
+	err := s.read.QueryRowContext(ctx, `SELECT 1 FROM users WHERE id = ?`, userID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: read user %q: %w", userID, err)
+	}
+	return true, nil
 }
 
 // activityEvents reads activity-log playback starts and stops, newest first.

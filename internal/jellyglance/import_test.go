@@ -13,13 +13,29 @@ import (
 type fakeStore struct {
 	anchor  time.Time
 	has     bool
+	users   map[string]bool
+	itemIDs []string
 	samples []ports.ObservedSample
 	// totals mirrors observed_sessions.observed_seconds so the test can assert
 	// a re-run credits nothing.
 	totals map[string]int64
 }
 
-func (f *fakeStore) LatestActivityStartBefore(context.Context, string, string, time.Time, time.Time) (time.Time, bool, error) {
+func (f *fakeStore) HasUser(_ context.Context, userID string) (bool, error) {
+	if f.users == nil {
+		return true, nil
+	}
+	return f.users[userID], nil
+}
+
+func (f *fakeStore) PlaybackItemIDs(_ context.Context, itemID, _ string) ([]string, error) {
+	if len(f.itemIDs) > 0 {
+		return f.itemIDs, nil
+	}
+	return []string{itemID}, nil
+}
+
+func (f *fakeStore) LatestActivityStartBefore(context.Context, string, []string, time.Time, time.Time) (time.Time, bool, error) {
 	return f.anchor, f.has, nil
 }
 
@@ -110,6 +126,20 @@ func TestImportSkipsInvalidRowsWithoutWriting(t *testing.T) {
 		t.Fatalf("Import: %v", err)
 	}
 	if result.Skipped != len(entries) || result.Imported != 0 || len(store.samples) != 0 {
+		t.Fatalf("result = %#v samples = %#v", result, store.samples)
+	}
+}
+
+func TestImportSkipsUnknownUsers(t *testing.T) {
+	store := &fakeStore{users: map[string]bool{"u1": true}}
+	entries := []Entry{
+		{ID: "ghost", UserID: "0", ItemID: "i1", DurationSeconds: 60, EndedAt: time.Now().UTC()},
+	}
+	result, err := Import(context.Background(), store, entries, false)
+	if err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	if result.Skipped != 1 || result.Imported != 0 || len(store.samples) != 0 {
 		t.Fatalf("result = %#v samples = %#v", result, store.samples)
 	}
 }
