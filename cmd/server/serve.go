@@ -40,10 +40,14 @@ func runServe(args []string, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	wiring := newIngestionWiring(logger)
+
 	application, err := app.New(ctx, app.Options{
-		Config: cfg,
-		Paths:  app.PathsFor(cfg.DataDir),
-		Logger: logger,
+		Config:          cfg,
+		Paths:           app.PathsFor(cfg.DataDir),
+		Logger:          logger,
+		ServerInfo:      wiring.ServerInfoClient,
+		HistoryImporter: wiring,
 	})
 	if err != nil {
 		return err
@@ -53,6 +57,14 @@ func runServe(args []string, stderr io.Writer) error {
 			logger.Error("close application", slog.String("error", err.Error()))
 		}
 	}()
+
+	wiring.Attach(application)
+	// Resume ingestion after a restart. Setup has not run on a fresh install,
+	// so this is a no-op there and Submit starts it instead.
+	if _, err := wiring.Start(ctx); err != nil {
+		logger.Warn("ingestion not started", slog.String("error", err.Error()))
+	}
+	defer wiring.Stop()
 
 	handler := httpapi.New(httpapi.Deps{
 		Setup:        application.Setup(),

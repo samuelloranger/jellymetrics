@@ -1,0 +1,176 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+
+	"github.com/samuelloranger/jellymetrics/internal/app"
+	"github.com/samuelloranger/jellymetrics/internal/ingest"
+	"github.com/samuelloranger/jellymetrics/internal/jellyfin"
+	"github.com/samuelloranger/jellymetrics/internal/jobs"
+)
+
+// ingestionWiring is the composition root for Jellyfin ingestion. It is built
+// before app.New (setup needs the server-info factory and the import hook) and
+// attached to the app once /data is open.
+//
+// Nothing is started until setup is complete: there is no API key before then,
+// and a runner polling with a missing key would only log noise. Submit calls
+// TriggerInitialImport, which starts the schedule and lets the overdue rule run
+// the backfill immediately.
+type ingestionWiring struct {
+	logger *slog.Logger
+
+	mu          sync.Mutex
+	application *app.App
+	runner      *jobs.Runner
+	service     *ingest.Service
+	cancel      context.CancelFunc
+	started     bool
+}
+
+func newIngestionWiring(logger *slog.Logger) *ingestionWiring {
+	return &ingestionWiring{logger: logger}
+}
+
+// Attach binds the wiring to an opened application. It must be called once,
+// before the HTTP server accepts requests.
+func (w *ingestionWiring) Attach(application *app.App) {
+	w.mu.Lock()
+	w.application = application
+	w.mu.Unlock()
+}
+
+// ServerInfoClient builds the client setup uses to verify a candidate URL and
+// key. A construction error is returned as a client that fails closed, because
+// the interface has no error return; submit then reports the server unreachable
+// with the real reason.
+func (w *ingestionWiring) ServerInfoClient(baseURL, apiKey string) app.ServerInfoClient {
+	client, err := jellyfin.NewClient(jellyfin.Config{BaseURL: baseURL, APIKey: apiKey})
+	if err != nil {
+		return failingServerInfo{err: err}
+	}
+	return jellyfinServerInfo{client: client}
+}
+
+// TriggerInitialImport is the app.HistoryImporter hook. The request context is
+// deliberately not used for the schedule: it is cancelled when the setup
+// response is written, which would stop the backfill a second after it started.
+func (w *ingestionWiring) TriggerInitialImport(context.Context) (bool, error) {
+	return w.Start(context.WithoutCancel(context.Background()))
+}
+
+// Start builds the client, registers the ingestion jobs and starts the schedule.
+// It is safe to call twice; the second call reports the running schedule.
+func (w *ingestionWiring) Start(ctx context.Context) (bool, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if w.started {
+		return true, nil
+	}
+	if w.application == nil {
+		return false, errors.New("wiring: application is not attached")
+	}
+
+	values, err := w.application.Store().GetSettings(ctx,
+		app.SettingSetupComplete,
+		app.SettingJellyfinURL,
+	)
+	if err != nil {
+		return false, fmt.Errorf("wiring: read setup state: %w", err)
+	}
+	if values[app.SettingSetupComplete] != "true" {
+		// Setup has not run yet; the hook fires again when it does.
+		return false, nil
+	}
+	baseURL := values[app.SettingJellyfinURL]
+	apiKey := w.application.Secrets().APIKey()
+	if baseURL == "" {
+		return false, errors.New("wiring: setup is complete but no Jellyfin URL is stored")
+	}
+	if apiKey == "" {
+		return false, errors.New("wiring: setup is complete but no API key is stored")
+	}
+
+	client, err := jellyfin.NewClient(jellyfin.Config{BaseURL: baseURL, APIKey: apiKey})
+	if err != nil {
+		return false, fmt.Errorf("wiring: build Jellyfin client: %w", err)
+	}
+
+	service := ingest.New(w.application.Store(), client)
+	service.Logger = w.logger
+
+	runner := jobs.NewRunner(w.application.Store())
+	runner.Logger = w.logger
+	if err := service.RegisterJobs(runner); err != nil {
+		return false, fmt.Errorf("wiring: register ingestion jobs: %w", err)
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	if err := runner.Start(runCtx); err != nil {
+		cancel()
+		return false, fmt.Errorf("wiring: start ingestion jobs: %w", err)
+	}
+
+	w.runner = runner
+	w.service = service
+	w.cancel = cancel
+	w.started = true
+	w.logger.Info("ingestion started", slog.String("jellyfin_url", baseURL))
+	return true, nil
+}
+
+// Stop ends the schedule and waits for in-flight work. It is idempotent.
+func (w *ingestionWiring) Stop() {
+	w.mu.Lock()
+	runner := w.runner
+	cancel := w.cancel
+	started := w.started
+	w.runner, w.cancel, w.started = nil, nil, false
+	w.mu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	if runner != nil && started {
+		runner.Stop()
+	}
+}
+
+// Service returns the running ingestion service, or nil before setup. Wave 2
+// uses it for the manual sync action.
+func (w *ingestionWiring) Service() *ingest.Service {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.service
+}
+
+// Runner returns the running job runner, or nil before setup.
+func (w *ingestionWiring) Runner() *jobs.Runner {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.runner
+}
+
+// jellyfinServerInfo adapts the ingestion client to the narrow interface setup
+// owns, so app never depends on the jellyfin package.
+type jellyfinServerInfo struct{ client *jellyfin.Client }
+
+func (c jellyfinServerInfo) ServerInfo(ctx context.Context) (app.ServerInfo, error) {
+	info, err := c.client.SystemInfo(ctx)
+	if err != nil {
+		return app.ServerInfo{}, err
+	}
+	return app.ServerInfo{Version: info.Version}, nil
+}
+
+// failingServerInfo fails closed when the candidate URL cannot form a client.
+type failingServerInfo struct{ err error }
+
+func (f failingServerInfo) ServerInfo(context.Context) (app.ServerInfo, error) {
+	return app.ServerInfo{}, f.err
+}
