@@ -24,11 +24,11 @@ Build with `make image VERSION=1.0.0`; the version is printed in the startup log
 line (`"version"`), and `/healthz` stays the contract's `{"status":"ok"}`.
 
 CI publishes the container to GitHub Container Registry. Pushes to `main`
-produce `ghcr.io/samuelloranger/jellymetrics:main`, `:latest`, and a
-`:sha-<commit>` tag; a `v*` tag adds `1.2.3` and `1.2` tags. `latest` follows
-`main`, so pin a version tag for a deployment you care about. Images are
-multi-arch (`linux/amd64`, `linux/arm64`). Deploy by pulling the tag and
-keeping the same `/data` volume:
+produce `ghcr.io/samuelloranger/jellymetrics:main` and a `:sha-<commit>` tag; a
+`v*` tag adds `1.2.3`, `1.2`, `:latest`, and a `:sha-<commit>` tag. `latest`
+tracks the newest release, not the tip of `main`, so pin a version tag when you
+want to control the upgrade. Images are multi-arch (`linux/amd64`,
+`linux/arm64`). Deploy by pulling the tag and keeping the same `/data` volume:
 
 ```sh
 docker pull ghcr.io/samuelloranger/jellymetrics:latest
@@ -93,5 +93,8 @@ four. A backup is verified only after a restore into a fresh `/data` directory.
 ## Updating
 
 Deploy the new image with the same `/data` volume. Embedded migrations run at
-startup. Take a backup first, then verify setup remains complete, history
-coverage is unchanged, and the frontend service worker offers the update.
+startup. When the repository has `DEPLOYER_WEBHOOK_URL` set, publishing a `v*`
+tag also triggers the Arcane redeploy; the homelab compose project tracks
+`:latest`, so a release lands without a manual pull. Take a backup first, then
+verify setup remains complete, history coverage is unchanged, and the frontend
+service worker offers the update.

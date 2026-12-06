@@ -54,7 +54,8 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=sha,prefix=sha-
-            type=raw,value=latest,enable={{is_default_branch}}
+            # latest identifies the newest release, not the tip of main.
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
 
       - name: Build and push
         uses: docker/build-push-action@v7
@@ -70,3 +71,17 @@ jobs:
             VERSION=${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # Arcane inbound webhook (Project → Redeploy). The URL carries the auth
+      # token. A release tag redeploys prod; the compose project tracks :latest.
+      # Without the secret the workflow still publishes, it just does not deploy.
+      - name: Trigger homelab redeploy
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          DEPLOYER_URL: ${{ secrets.DEPLOYER_WEBHOOK_URL }}
+        run: |
+          if [ -z "$DEPLOYER_URL" ]; then
+            echo "No DEPLOYER_WEBHOOK_URL configured; image published only."
+            exit 0
+          fi
+          curl -fsS -X POST "$DEPLOYER_URL"
