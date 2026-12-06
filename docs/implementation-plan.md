@@ -61,9 +61,10 @@ catalog coverage, width-based quality findings, and DST tests.
 
 ### Screen integration
 
-Owns feature routes/components under `web/src/` and E2E tests. Gate: Overview,
-Activity, Insights, Catalog, Quality, Settings, and all required data states work
-against the contract.
+Owns feature routes/components under `web/src/` and E2E tests. Screen content and
+states are locked in `docs/screens.md`. Gate: Overview, Activity, Insights,
+Catalog, Quality, Settings, and all required data states work against the
+contract.
 
 ## Wave 3 — packaging and verification
 
