@@ -1,0 +1,667 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/samuelloranger/jellymetrics/internal/analytics"
+	"github.com/samuelloranger/jellymetrics/internal/ports"
+	"github.com/samuelloranger/jellymetrics/internal/quality"
+)
+
+// PlayDedupeWindow is how close a live observed session must be to an
+// activity-log start (same user, same item) before the live row is considered
+// the same play. docs/analytics-rules.md specifies two minutes.
+const PlayDedupeWindow = 2 * time.Minute
+
+// rangeTimestampFormat matches SQLite's strftime('%Y-%m-%dT%H:%M:%f', …)
+// output so range bounds compare as fixed-width text.
+const rangeTimestampFormat = "2006-01-02T15:04:05.000"
+
+// tsExpr normalises a stored RFC3339Nano column for range comparison and
+// ordering. formatTime trims trailing zeros, so raw string comparison is not
+// chronological; strftime pins every value to millisecond width. The dataset is
+// one household, so the lost index range scan is cheap and correctness wins.
+func tsExpr(column string) string {
+	return "strftime('%Y-%m-%dT%H:%M:%f', " + column + ")"
+}
+
+func rangeBound(t time.Time) string { return t.UTC().Format(rangeTimestampFormat) }
+
+// PlaysInRange returns unique playback starts in [from, to), merging the
+// activity log with live observed sessions. A live session is dropped when an
+// activity-log start for the same user and item sits within the dedupe window,
+// so a play observed both ways counts once.
+func (s *Store) PlaysInRange(ctx context.Context, from, to time.Time) ([]analytics.Play, error) {
+	lookback := from.Add(-PlayDedupeWindow)
+	activityStarts, err := s.activityStarts(ctx, &lookback, &to, 0)
+	if err != nil {
+		return nil, err
+	}
+	live, err := s.livePlays(ctx, &from, &to, 0)
+	if err != nil {
+		return nil, err
+	}
+	kept := dedupeLivePlays(activityStarts, live)
+
+	plays := make([]analytics.Play, 0, len(activityStarts)+len(kept))
+	for _, play := range activityStarts {
+		if !play.StartAt.Before(from) {
+			plays = append(plays, play)
+		}
+	}
+	plays = append(plays, kept...)
+	sortPlaysDesc(plays)
+	return plays, nil
+}
+
+// RecentActivity returns the newest merged playback starts across all time.
+func (s *Store) RecentActivity(ctx context.Context, limit int) ([]analytics.ActivityRow, error) {
+	if limit <= 0 {
+		limit = 12
+	}
+	// Read a wider slice than the page so deduplication cannot empty it.
+	fetch := limit * 4
+	activityStarts, err := s.activityStarts(ctx, nil, nil, fetch)
+	if err != nil {
+		return nil, err
+	}
+	activityStarts = head(activityStarts, fetch)
+	live, err := s.livePlays(ctx, nil, nil, fetch)
+	if err != nil {
+		return nil, err
+	}
+	kept := dedupeLivePlays(activityStarts, live)
+
+	rows := make([]analytics.ActivityRow, 0, len(activityStarts)+len(kept))
+	for _, play := range activityStarts {
+		rows = append(rows, playToActivityRow(play))
+	}
+	for _, play := range kept {
+		rows = append(rows, playToActivityRow(play))
+	}
+	sortRowsDesc(rows)
+	return head(rows, limit), nil
+}
+
+// ActivityRowsInRange merges activity-log starts and stops with live plays.
+func (s *Store) ActivityRowsInRange(ctx context.Context, from, to time.Time) ([]analytics.ActivityRow, error) {
+	lookback := from.Add(-PlayDedupeWindow)
+	events, err := s.activityEvents(ctx, &lookback, &to)
+	if err != nil {
+		return nil, err
+	}
+	live, err := s.livePlays(ctx, &from, &to, 0)
+	if err != nil {
+		return nil, err
+	}
+	starts := make([]analytics.Play, 0, len(events))
+	for _, row := range events {
+		if row.Type != analytics.EventPlaybackStart {
+			continue
+		}
+		starts = append(starts, analytics.Play{
+			ID: row.ID, UserID: row.UserID, ItemID: row.ItemID, StartAt: row.OccurredAt,
+			Source: analytics.SourceActivityLog,
+		})
+	}
+	kept := dedupeLivePlays(starts, live)
+
+	rows := make([]analytics.ActivityRow, 0, len(events)+len(kept))
+	for _, row := range events {
+		if row.OccurredAt.Before(from) {
+			continue
+		}
+		rows = append(rows, row)
+	}
+	for _, play := range kept {
+		rows = append(rows, playToActivityRow(play))
+	}
+	sortRowsDesc(rows)
+	return rows, nil
+}
+
+// CountActiveViewers counts distinct users with at least one play in the range.
+func (s *Store) CountActiveViewers(ctx context.Context, from, to time.Time) (int, error) {
+	plays, err := s.PlaysInRange(ctx, from, to)
+	if err != nil {
+		return 0, err
+	}
+	seen := map[string]struct{}{}
+	for _, play := range plays {
+		if play.UserID != "" {
+			seen[play.UserID] = struct{}{}
+		}
+	}
+	return len(seen), nil
+}
+
+// WatchedSecondsInRange sums credited sample seconds whose timestamp lands in
+// the half-open range. Sessions crossing a boundary contribute only the samples
+// inside it, never an apportioned session total.
+func (s *Store) WatchedSecondsInRange(ctx context.Context, from, to time.Time) (int64, error) {
+	var total int64
+	err := s.read.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(credited_seconds), 0)
+		FROM observed_samples
+		WHERE sample_at >= ? AND sample_at < ?`,
+		formatSampleTime(from), formatSampleTime(to)).Scan(&total)
+	if err != nil {
+		return 0, fmt.Errorf("store: sum watched seconds: %w", err)
+	}
+	return total, nil
+}
+
+// WatchedSecondsByUserInRange sums credited seconds per user in the range.
+func (s *Store) WatchedSecondsByUserInRange(ctx context.Context, from, to time.Time) (map[string]int64, error) {
+	rows, err := s.read.QueryContext(ctx, `
+		SELECT user_id, COALESCE(SUM(credited_seconds), 0)
+		FROM observed_samples
+		WHERE sample_at >= ? AND sample_at < ?
+		GROUP BY user_id`,
+		formatSampleTime(from), formatSampleTime(to))
+	if err != nil {
+		return nil, fmt.Errorf("store: sum watched seconds by user: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	totals := map[string]int64{}
+	for rows.Next() {
+		var userID string
+		var seconds int64
+		if err := rows.Scan(&userID, &seconds); err != nil {
+			return nil, fmt.Errorf("store: scan per-user watch time: %w", err)
+		}
+		totals[userID] = seconds
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate per-user watch time: %w", err)
+	}
+	return totals, nil
+}
+
+// PlayCountsByUser ranks users by play count descending, then name ascending.
+func (s *Store) PlayCountsByUser(ctx context.Context, from, to time.Time) ([]analytics.UserPlays, error) {
+	plays, err := s.PlaysInRange(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
+	counts := map[string]*analytics.UserPlays{}
+	for _, play := range plays {
+		if play.UserID == "" {
+			continue
+		}
+		row, ok := counts[play.UserID]
+		if !ok {
+			row = &analytics.UserPlays{UserID: play.UserID}
+			counts[play.UserID] = row
+		}
+		row.Plays++
+		if row.UserName == "" && play.UserName != "" {
+			row.UserName = play.UserName
+		}
+	}
+	out := make([]analytics.UserPlays, 0, len(counts))
+	for _, row := range counts {
+		out = append(out, *row)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Plays != out[j].Plays {
+			return out[i].Plays > out[j].Plays
+		}
+		if out[i].UserName != out[j].UserName {
+			return out[i].UserName < out[j].UserName
+		}
+		return out[i].UserID < out[j].UserID
+	})
+	return out, nil
+}
+
+// PeakHoursInRange buckets deduplicated play starts by local weekday and hour
+// and always returns all 168 cells.
+func (s *Store) PeakHoursInRange(ctx context.Context, from, to time.Time, loc *time.Location) ([]analytics.PeakCell, error) {
+	plays, err := s.PlaysInRange(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
+	return analytics.PeakCells(plays, loc), nil
+}
+
+// ListHistoryGaps returns every known hole in the imported history.
+func (s *Store) ListHistoryGaps(ctx context.Context) ([]ports.HistoryGap, error) {
+	rows, err := s.read.QueryContext(ctx, `
+		SELECT from_at, to_at, reason FROM history_gaps ORDER BY from_at`)
+	if err != nil {
+		return nil, fmt.Errorf("store: list history gaps: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	gaps := []ports.HistoryGap{}
+	for rows.Next() {
+		var fromRaw, toRaw, reason string
+		if err := rows.Scan(&fromRaw, &toRaw, &reason); err != nil {
+			return nil, fmt.Errorf("store: scan history gap: %w", err)
+		}
+		from, err := parseTime(fromRaw)
+		if err != nil {
+			return nil, err
+		}
+		to, err := parseTime(toRaw)
+		if err != nil {
+			return nil, err
+		}
+		gaps = append(gaps, ports.HistoryGap{FromAt: from, ToAt: to, Reason: reason})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate history gaps: %w", err)
+	}
+	return gaps, nil
+}
+
+// CatalogCounts reads the library aggregate and metadata coverage.
+func (s *Store) CatalogCounts(ctx context.Context) (analytics.CatalogCounts, error) {
+	var counts analytics.CatalogCounts
+	err := s.read.QueryRowContext(ctx, `
+		SELECT COUNT(*),
+		       COALESCE(SUM(CASE WHEN width > 0 THEN 1 ELSE 0 END), 0),
+		       COALESCE(SUM(CASE WHEN video_bitrate > 0 THEN 1 ELSE 0 END), 0)
+		FROM media_items`).Scan(&counts.Total, &counts.ResolutionKnown, &counts.BitrateKnown)
+	if err != nil {
+		return analytics.CatalogCounts{}, fmt.Errorf("store: count catalog: %w", err)
+	}
+
+	typeRows, err := s.read.QueryContext(ctx, `
+		SELECT type, COUNT(*) FROM media_items
+		GROUP BY type
+		ORDER BY COUNT(*) DESC, type`)
+	if err != nil {
+		return analytics.CatalogCounts{}, fmt.Errorf("store: count catalog by type: %w", err)
+	}
+	counts.ByType = []analytics.TypeCount{}
+	for typeRows.Next() {
+		var row analytics.TypeCount
+		if err := typeRows.Scan(&row.Type, &row.Count); err != nil {
+			_ = typeRows.Close()
+			return analytics.CatalogCounts{}, fmt.Errorf("store: scan catalog type: %w", err)
+		}
+		counts.ByType = append(counts.ByType, row)
+	}
+	if err := typeRows.Err(); err != nil {
+		_ = typeRows.Close()
+		return analytics.CatalogCounts{}, fmt.Errorf("store: iterate catalog types: %w", err)
+	}
+	_ = typeRows.Close()
+
+	resRows, err := s.read.QueryContext(ctx, `
+		SELECT CASE
+		         WHEN width IS NULL OR width <= 0 THEN 'Unknown'
+		         WHEN width >= 3840 THEN '4K'
+		         WHEN width >= 1920 THEN '1080p'
+		         WHEN width >= 1280 THEN '720p'
+		         ELSE 'SD'
+		       END AS resolution,
+		       COUNT(*)
+		FROM media_items
+		GROUP BY resolution`)
+	if err != nil {
+		return analytics.CatalogCounts{}, fmt.Errorf("store: count catalog by resolution: %w", err)
+	}
+	buckets := map[string]int{}
+	for resRows.Next() {
+		var label string
+		var count int
+		if err := resRows.Scan(&label, &count); err != nil {
+			_ = resRows.Close()
+			return analytics.CatalogCounts{}, fmt.Errorf("store: scan catalog resolution: %w", err)
+		}
+		buckets[label] = count
+	}
+	if err := resRows.Err(); err != nil {
+		_ = resRows.Close()
+		return analytics.CatalogCounts{}, fmt.Errorf("store: iterate catalog resolutions: %w", err)
+	}
+	_ = resRows.Close()
+	counts.ByResolution = []analytics.ResolutionCount{}
+	for _, label := range []string{"4K", "1080p", "720p", "SD", "Unknown"} {
+		if count, ok := buckets[label]; ok {
+			counts.ByResolution = append(counts.ByResolution, analytics.ResolutionCount{Resolution: label, Count: count})
+		}
+	}
+
+	if raw, err := s.GetSetting(ctx, "catalog_synced_at"); err == nil && raw != "" {
+		if parsed, err := time.Parse(time.RFC3339, raw); err == nil {
+			parsed = parsed.UTC()
+			counts.LastSyncedAtValue = &parsed
+		}
+	} else if err != nil && !errors.Is(err, ports.ErrNotFound) {
+		return analytics.CatalogCounts{}, fmt.Errorf("store: read catalog sync time: %w", err)
+	}
+	return counts, nil
+}
+
+// CountQualityFindings returns the size of the read-only quality shortlist.
+func (s *Store) CountQualityFindings(ctx context.Context) (int, error) {
+	var count int
+	if err := s.read.QueryRowContext(ctx, `SELECT COUNT(*) FROM quality_findings`).Scan(&count); err != nil {
+		return 0, fmt.Errorf("store: count quality findings: %w", err)
+	}
+	return count, nil
+}
+
+// QualityFindings returns findings joined with current item names, sorted by
+// score descending then item name.
+func (s *Store) QualityFindings(ctx context.Context) ([]quality.Finding, error) {
+	rows, err := s.read.QueryContext(ctx, `
+		SELECT f.id, f.item_id, COALESCE(m.name, ''), COALESCE(m.type, ''),
+		       f.rule_id, f.rule_version, f.confidence, f.score, f.reason, f.facts_json
+		FROM quality_findings f
+		LEFT JOIN media_items m ON m.id = f.item_id`)
+	if err != nil {
+		return nil, fmt.Errorf("store: list quality findings: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	findings := []quality.Finding{}
+	for rows.Next() {
+		var (
+			finding  quality.Finding
+			factsRaw string
+		)
+		if err := rows.Scan(&finding.ID, &finding.ItemID, &finding.ItemName, &finding.ItemType,
+			&finding.RuleID, &finding.RuleVersion, &finding.Confidence, &finding.Score,
+			&finding.Reason, &factsRaw); err != nil {
+			return nil, fmt.Errorf("store: scan quality finding: %w", err)
+		}
+		if factsRaw != "" {
+			if err := json.Unmarshal([]byte(factsRaw), &finding.Facts); err != nil {
+				return nil, fmt.Errorf("store: decode quality facts for %q: %w", finding.ID, err)
+			}
+		}
+		findings = append(findings, finding)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate quality findings: %w", err)
+	}
+	quality.Sort(findings)
+	return findings, nil
+}
+
+// MediaFacts returns items the quality rules can evaluate: a known positive
+// width is the precondition for both versioned rules.
+func (s *Store) MediaFacts(ctx context.Context) ([]quality.Media, error) {
+	rows, err := s.read.QueryContext(ctx, `
+		SELECT id, name, type, width, COALESCE(height, 0),
+		       COALESCE(video_bitrate, 0), COALESCE(video_codec, ''), COALESCE(container, '')
+		FROM media_items
+		WHERE width IS NOT NULL AND width > 0`)
+	if err != nil {
+		return nil, fmt.Errorf("store: list media facts: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	items := []quality.Media{}
+	for rows.Next() {
+		var item quality.Media
+		if err := rows.Scan(&item.ItemID, &item.ItemName, &item.ItemType, &item.Width,
+			&item.Height, &item.Bitrate, &item.Codec, &item.Container); err != nil {
+			return nil, fmt.Errorf("store: scan media facts: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate media facts: %w", err)
+	}
+	return items, nil
+}
+
+// activityStarts reads activity-log playback starts, newest first. Nil bounds
+// mean "no bound"; a positive limit caps the newest rows read.
+func (s *Store) activityStarts(ctx context.Context, from, to *time.Time, limit int) ([]analytics.Play, error) {
+	query, args := activityQuery(`
+		SELECT a.source_entry_key, COALESCE(a.user_id, ''), COALESCE(u.name, ''),
+		       COALESCE(a.item_id, ''), COALESCE(m.name, ''), COALESCE(m.type, ''),
+		       a.occurred_at
+		FROM activity_log_entries a
+		LEFT JOIN users u ON u.id = a.user_id
+		LEFT JOIN media_items m ON m.id = a.item_id`,
+		`REPLACE(LOWER(a.type), '_', '.') = 'playback.start'`, from, to, limit)
+	rows, err := s.read.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("store: list activity starts: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	plays := []analytics.Play{}
+	for rows.Next() {
+		var (
+			play     analytics.Play
+			occurred string
+		)
+		if err := rows.Scan(&play.ID, &play.UserID, &play.UserName, &play.ItemID,
+			&play.ItemName, &play.ItemType, &occurred); err != nil {
+			return nil, fmt.Errorf("store: scan activity start: %w", err)
+		}
+		if play.StartAt, err = parseTime(occurred); err != nil {
+			return nil, err
+		}
+		play.Source = analytics.SourceActivityLog
+		plays = append(plays, play)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate activity starts: %w", err)
+	}
+	return plays, nil
+}
+
+// activityEvents reads activity-log playback starts and stops, newest first.
+func (s *Store) activityEvents(ctx context.Context, from, to *time.Time) ([]analytics.ActivityRow, error) {
+	query, args := activityQuery(`
+		SELECT a.source_entry_key, a.type, COALESCE(a.user_id, ''), COALESCE(u.name, ''),
+		       COALESCE(a.item_id, ''), COALESCE(m.name, ''), COALESCE(m.type, ''),
+		       a.occurred_at
+		FROM activity_log_entries a
+		LEFT JOIN users u ON u.id = a.user_id
+		LEFT JOIN media_items m ON m.id = a.item_id`,
+		`REPLACE(LOWER(a.type), '_', '.') IN ('playback.start', 'playback.stop')`, from, to, 0)
+	rows, err := s.read.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("store: list activity events: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	events := []analytics.ActivityRow{}
+	for rows.Next() {
+		var (
+			row      analytics.ActivityRow
+			rawType  string
+			occurred string
+		)
+		if err := rows.Scan(&row.ID, &rawType, &row.UserID, &row.UserName, &row.ItemID,
+			&row.ItemName, &row.ItemType, &occurred); err != nil {
+			return nil, fmt.Errorf("store: scan activity event: %w", err)
+		}
+		row.Type = playbackEventName(rawType)
+		if row.Type == "" {
+			continue
+		}
+		if row.OccurredAt, err = parseTime(occurred); err != nil {
+			return nil, err
+		}
+		row.Source = analytics.SourceActivityLog
+		events = append(events, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate activity events: %w", err)
+	}
+	return events, nil
+}
+
+func activityQuery(selectFrom, predicate string, from, to *time.Time, limit int) (string, []any) {
+	where := []string{predicate}
+	args := []any{}
+	if from != nil {
+		where = append(where, tsExpr("a.occurred_at")+" >= ?")
+		args = append(args, rangeBound(*from))
+	}
+	if to != nil {
+		where = append(where, tsExpr("a.occurred_at")+" < ?")
+		args = append(args, rangeBound(*to))
+	}
+	query := selectFrom + "\nWHERE " + strings.Join(where, " AND ") +
+		"\nORDER BY " + tsExpr("a.occurred_at") + " DESC, a.source_entry_key DESC"
+	if limit > 0 {
+		query += "\nLIMIT ?"
+		args = append(args, limit)
+	}
+	return query, args
+}
+
+// livePlays reads observed sessions as play starts, with their credited sample
+// seconds. Nil bounds mean "no bound".
+func (s *Store) livePlays(ctx context.Context, from, to *time.Time, limit int) ([]analytics.Play, error) {
+	where := []string{}
+	args := []any{}
+	if from != nil {
+		where = append(where, tsExpr("s.started_at")+" >= ?")
+		args = append(args, rangeBound(*from))
+	}
+	if to != nil {
+		where = append(where, tsExpr("s.started_at")+" < ?")
+		args = append(args, rangeBound(*to))
+	}
+	query := `
+		SELECT s.session_key, s.user_id, COALESCE(u.name, ''), s.item_id,
+		       COALESCE(m.name, ''), COALESCE(m.type, ''), s.started_at,
+		       COALESCE(o.seconds, 0)
+		FROM observed_sessions s
+		LEFT JOIN users u ON u.id = s.user_id
+		LEFT JOIN media_items m ON m.id = s.item_id
+		LEFT JOIN (
+			SELECT session_key, SUM(credited_seconds) AS seconds
+			FROM observed_samples
+			GROUP BY session_key
+		) o ON o.session_key = s.session_key`
+	if len(where) > 0 {
+		query += "\nWHERE " + strings.Join(where, " AND ")
+	}
+	query += "\nORDER BY " + tsExpr("s.started_at") + " DESC, s.session_key DESC"
+	if limit > 0 {
+		query += "\nLIMIT ?"
+		args = append(args, limit)
+	}
+
+	rows, err := s.read.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("store: list live plays: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	plays := []analytics.Play{}
+	for rows.Next() {
+		var (
+			play     analytics.Play
+			started  string
+			observed int64
+		)
+		if err := rows.Scan(&play.SessionKey, &play.UserID, &play.UserName, &play.ItemID,
+			&play.ItemName, &play.ItemType, &started, &observed); err != nil {
+			return nil, fmt.Errorf("store: scan live play: %w", err)
+		}
+		if play.StartAt, err = parseTime(started); err != nil {
+			return nil, err
+		}
+		play.ID = "live:" + play.SessionKey
+		play.Source = analytics.SourceLive
+		play.ObservedSeconds = &observed
+		plays = append(plays, play)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate live plays: %w", err)
+	}
+	return plays, nil
+}
+
+// dedupeLivePlays drops a live play when an activity-log start for the same
+// user and item falls inside the dedupe window.
+func dedupeLivePlays(activityStarts, live []analytics.Play) []analytics.Play {
+	kept := make([]analytics.Play, 0, len(live))
+	for _, candidate := range live {
+		duplicate := false
+		for _, start := range activityStarts {
+			if start.UserID == "" || start.UserID != candidate.UserID || start.ItemID != candidate.ItemID {
+				continue
+			}
+			delta := start.StartAt.Sub(candidate.StartAt)
+			if delta < 0 {
+				delta = -delta
+			}
+			if delta <= PlayDedupeWindow {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			kept = append(kept, candidate)
+		}
+	}
+	return kept
+}
+
+func playToActivityRow(play analytics.Play) analytics.ActivityRow {
+	return analytics.ActivityRow{
+		ID:              play.ID,
+		Type:            analytics.EventPlaybackStart,
+		UserID:          play.UserID,
+		UserName:        play.UserName,
+		ItemID:          play.ItemID,
+		ItemName:        play.ItemName,
+		ItemType:        play.ItemType,
+		OccurredAt:      play.StartAt,
+		DurationSeconds: play.ObservedSeconds,
+		Source:          play.Source,
+	}
+}
+
+// playbackEventName maps a stored Jellyfin event type to the API's event names.
+// Jellyfin writes "playback.start"/"playback.stop"; test fixtures have also used
+// underscores, so both spellings are accepted.
+func playbackEventName(raw string) string {
+	switch strings.ReplaceAll(strings.ToLower(raw), "_", ".") {
+	case "playback.start":
+		return analytics.EventPlaybackStart
+	case "playback.stop":
+		return analytics.EventPlaybackStop
+	default:
+		return ""
+	}
+}
+
+func sortPlaysDesc(plays []analytics.Play) {
+	sort.SliceStable(plays, func(i, j int) bool {
+		if !plays[i].StartAt.Equal(plays[j].StartAt) {
+			return plays[i].StartAt.After(plays[j].StartAt)
+		}
+		return plays[i].ID > plays[j].ID
+	})
+}
+
+func sortRowsDesc(rows []analytics.ActivityRow) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		if !rows[i].OccurredAt.Equal(rows[j].OccurredAt) {
+			return rows[i].OccurredAt.After(rows[j].OccurredAt)
+		}
+		return rows[i].ID > rows[j].ID
+	})
+}
+
+func head[T any](values []T, limit int) []T {
+	if limit <= 0 || len(values) <= limit {
+		return values
+	}
+	return values[:limit]
+}

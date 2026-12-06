@@ -13,7 +13,8 @@ import (
 )
 
 // fakeStore keeps observed sessions in memory and merges samples the way the
-// real store does: a sample replaces the position baseline and adds credit.
+// real store does: a sample replaces the session row and carries the running
+// observed total.
 type fakeStore struct {
 	ports.Store
 
@@ -53,7 +54,7 @@ func (f *fakeStore) SaveObservedSample(_ context.Context, sample ports.ObservedS
 	row.ItemID = sample.ItemID
 	row.LastPositionTicks = sample.PositionTicks
 	row.LastSampleAt = sample.SampleAt
-	row.ObservedSeconds += sample.ObservedSeconds
+	row.ObservedSeconds = sample.ObservedSeconds
 	row.IsActive = sample.Active
 	f.sessions[sample.SessionKey] = row
 	return nil

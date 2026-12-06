@@ -159,13 +159,17 @@ func (s *Sampler) Sample(ctx context.Context) (Result, error) {
 		position := *sess.PlayState.PositionTicks
 		credit := creditFor(prevByKey[key], now, position, sess, s.maxGap(), s.seekTolerance())
 
+		previousTotal := prevByKey[key].ObservedSeconds
+		if previousTotal < 0 {
+			previousTotal = 0
+		}
 		sample := ports.ObservedSample{
 			SessionKey:      key,
 			UserID:          sess.UserID,
 			ItemID:          sess.NowPlayingItem.ID,
 			SampleAt:        now,
 			PositionTicks:   position,
-			ObservedSeconds: credit,
+			ObservedSeconds: previousTotal + credit,
 			PlayMethod:      sess.PlayState.PlayMethod,
 			DeviceName:      sess.DeviceName,
 			ClientName:      sess.Client,
@@ -195,7 +199,7 @@ func (s *Sampler) Sample(ctx context.Context) (Result, error) {
 			ItemID:          prev.ItemID,
 			SampleAt:        now,
 			PositionTicks:   prev.LastPositionTicks,
-			ObservedSeconds: 0,
+			ObservedSeconds: prev.ObservedSeconds,
 			Active:          false,
 		}
 		if err := s.Store.SaveObservedSample(ctx, closeSample); err != nil {

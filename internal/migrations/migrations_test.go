@@ -14,8 +14,8 @@ import (
 
 var requiredTables = []string{
 	"app_settings", "users", "libraries", "media_items", "media_item_genres",
-	"activity_log_entries", "observed_sessions", "history_import_state",
-	"history_gaps", "quality_findings", "job_runs",
+	"activity_log_entries", "observed_sessions", "observed_samples",
+	"history_import_state", "history_gaps", "quality_findings", "job_runs",
 }
 
 func TestVersionsAreOrderedAndUnique(t *testing.T) {
@@ -60,6 +60,9 @@ func TestMigrationsUpAndDown(t *testing.T) {
 	}
 	assertIndexExists(t, ctx, db, "idx_activity_entries_occurred_at")
 	assertIndexExists(t, ctx, db, "idx_observed_sessions_active")
+	assertIndexExists(t, ctx, db, "idx_observed_samples_sample_at")
+	assertIndexExists(t, ctx, db, "idx_observed_samples_user_time")
+	assertIndexExists(t, ctx, db, "idx_observed_samples_session")
 
 	// The data model seeds the singleton import row.
 	var status string
