@@ -1,0 +1,42 @@
+{
+  "Items": [
+    {
+      "Id": 9003,
+      "Name": "Playback stopped",
+      "Overview": null,
+      "ShortOverview": null,
+      "Type": "playback.stop",
+      "ItemId": "0a1b2c3d-1111-4111-8111-000000000003",
+      "Date": "2025-07-11T22:10:00.0000000Z",
+      "UserId": "8f0c0d00-3333-4333-8333-00000000000b",
+      "UserPrimaryImageTag": null,
+      "Severity": "Information"
+    },
+    {
+      "Id": 9002,
+      "Name": "Playback started",
+      "Overview": null,
+      "ShortOverview": null,
+      "Type": "playback.start",
+      "ItemId": "0a1b2c3d-1111-4111-8111-000000000003",
+      "Date": "2025-07-11T22:05:00.0000000Z",
+      "UserId": "8f0c0d00-3333-4333-8333-00000000000b",
+      "UserPrimaryImageTag": null,
+      "Severity": "Information"
+    },
+    {
+      "Id": 9001,
+      "Name": "Session started",
+      "Overview": null,
+      "ShortOverview": null,
+      "Type": "session.start",
+      "ItemId": null,
+      "Date": "2025-07-10T08:00:00.0000000Z",
+      "UserId": "8f0c0d00-2222-4222-8222-00000000000a",
+      "UserPrimaryImageTag": null,
+      "Severity": "Information"
+    }
+  ],
+  "TotalRecordCount": 6,
+  "StartIndex": 1
+}

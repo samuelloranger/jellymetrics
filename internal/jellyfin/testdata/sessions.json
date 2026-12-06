@@ -1,0 +1,74 @@
+[
+  {
+    "PlayState": {
+      "PositionTicks": 1200000000,
+      "CanSeek": true,
+      "IsPaused": false,
+      "IsMuted": false,
+      "VolumeLevel": 80,
+      "PlayMethod": "DirectPlay",
+      "RepeatMode": "RepeatNone",
+      "PlaybackOrder": "Default"
+    },
+    "AdditionalUsers": [],
+    "RemoteEndPoint": "192.0.2.10",
+    "PlayableMediaTypes": ["Video"],
+    "Id": "session-0001",
+    "UserId": "8f0c0d00-2222-4222-8222-00000000000a",
+    "UserName": "ada",
+    "Client": "Jellyfin Android TV",
+    "LastActivityDate": "2025-07-12T20:18:40.0000000Z",
+    "LastPlaybackCheckIn": "2025-07-12T20:18:40.0000000Z",
+    "DeviceName": "Living Room TV",
+    "DeviceId": "device-0001",
+    "IsActive": true,
+    "SupportsMediaControl": true,
+    "NowPlayingItem": {
+      "Id": "0a1b2c3d-1111-4111-8111-000000000001",
+      "Name": "Test Episode",
+      "Type": "Episode"
+    }
+  },
+  {
+    "PlayState": {
+      "PositionTicks": 300000000,
+      "CanSeek": true,
+      "IsPaused": true,
+      "IsMuted": false,
+      "VolumeLevel": 40,
+      "PlayMethod": "Transcode",
+      "RepeatMode": "RepeatNone",
+      "PlaybackOrder": "Default"
+    },
+    "AdditionalUsers": [],
+    "RemoteEndPoint": "192.0.2.11",
+    "PlayableMediaTypes": ["Video"],
+    "Id": "session-0002",
+    "UserId": "8f0c0d00-3333-4333-8333-00000000000b",
+    "UserName": "bo",
+    "Client": "Jellyfin Web",
+    "LastActivityDate": "2025-07-12T20:18:10.0000000Z",
+    "LastPlaybackCheckIn": "2025-07-12T20:16:00.0000000Z",
+    "DeviceName": "Bedroom",
+    "DeviceId": "device-0002",
+    "IsActive": true,
+    "NowPlayingItem": {
+      "Id": "0a1b2c3d-1111-4111-8111-000000000003",
+      "Name": "Test Movie",
+      "Type": "Movie"
+    }
+  },
+  {
+    "PlayState": null,
+    "AdditionalUsers": [],
+    "PlayableMediaTypes": ["Video"],
+    "Id": "session-0003",
+    "UserId": "8f0c0d00-2222-4222-8222-00000000000a",
+    "UserName": "ada",
+    "Client": "Jellyfin Web",
+    "LastActivityDate": "2025-07-12T20:18:55.0000000Z",
+    "DeviceName": "Kitchen",
+    "DeviceId": "device-0003",
+    "IsActive": true
+  }
+]
