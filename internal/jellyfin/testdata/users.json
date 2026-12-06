@@ -1,0 +1,41 @@
+[
+  {
+    "Name": "ada",
+    "ServerId": "server-0000",
+    "ServerName": "Test Server",
+    "Id": "8f0c0d00-2222-4222-8222-00000000000a",
+    "LastLoginDate": "2025-07-12T20:00:00.0000000Z",
+    "LastActivityDate": "2025-07-12T20:18:40.0000000Z",
+    "Policy": {
+      "IsAdministrator": true,
+      "IsHidden": false,
+      "IsDisabled": false
+    }
+  },
+  {
+    "Name": "bo",
+    "ServerId": "server-0000",
+    "ServerName": "Test Server",
+    "Id": "8f0c0d00-3333-4333-8333-00000000000b",
+    "LastLoginDate": "2025-07-11T21:50:00.0000000Z",
+    "LastActivityDate": "2025-07-12T20:18:10.0000000Z",
+    "Policy": {
+      "IsAdministrator": false,
+      "IsHidden": true,
+      "IsDisabled": false
+    }
+  },
+  {
+    "Name": "cleo",
+    "ServerId": "server-0000",
+    "ServerName": "Test Server",
+    "Id": "8f0c0d00-4444-4444-8444-00000000000c",
+    "LastLoginDate": null,
+    "LastActivityDate": null,
+    "Policy": {
+      "IsAdministrator": false,
+      "IsHidden": false,
+      "IsDisabled": true
+    }
+  }
+]

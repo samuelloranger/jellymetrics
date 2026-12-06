@@ -1,0 +1,42 @@
+{
+  "Items": [
+    {
+      "Id": 9006,
+      "Name": "Playback stopped",
+      "Overview": null,
+      "ShortOverview": null,
+      "Type": "playback.stop",
+      "ItemId": "0a1b2c3d-1111-4111-8111-000000000001",
+      "Date": "2025-07-12T21:42:11.1234567Z",
+      "UserId": "8f0c0d00-2222-4222-8222-00000000000a",
+      "UserPrimaryImageTag": null,
+      "Severity": "Information"
+    },
+    {
+      "Id": 9005,
+      "Name": "Playback started",
+      "Overview": null,
+      "ShortOverview": null,
+      "Type": "playback.start",
+      "ItemId": "0a1b2c3d-1111-4111-8111-000000000001",
+      "Date": "2025-07-12T20:15:00.0000000Z",
+      "UserId": "8f0c0d00-2222-4222-8222-00000000000a",
+      "UserPrimaryImageTag": null,
+      "Severity": "Information"
+    },
+    {
+      "Id": 9004,
+      "Name": "Added to library",
+      "Overview": "Test Movie (2024)",
+      "ShortOverview": "Test Movie",
+      "Type": "library.new",
+      "ItemId": "0a1b2c3d-1111-4111-8111-000000000002",
+      "Date": "2025-07-12T19:00:00.0000000Z",
+      "UserId": "00000000-0000-0000-0000-000000000000",
+      "UserPrimaryImageTag": null,
+      "Severity": "Information"
+    }
+  ],
+  "TotalRecordCount": 6,
+  "StartIndex": 0
+}

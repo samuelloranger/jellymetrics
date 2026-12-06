@@ -1,0 +1,34 @@
+# JellyMetrics runs as one container with one persistent volume.
+#
+# This file is an example for a LAN or Tailscale host. Do not publish the port
+# to the public internet: the app has no login after setup, and network
+# isolation is its access control (docs/deployment.md).
+
+services:
+  jellymetrics:
+    image: jellymetrics:local
+    build:
+      context: .
+      args:
+        VERSION: ${JELLYMETRICS_VERSION:-dev}
+    container_name: jellymetrics
+    restart: unless-stopped
+    # Prefer a private address over a wide publish. Replace with the host's LAN
+    # or Tailscale IP, or drop `ports` entirely and reach it through a proxy.
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      # Comma-separated Host headers the app will answer for. Empty accepts any
+      # syntactically valid Host (loopback is always allowed).
+      JM_ALLOWED_HOSTS: "jellymetrics.local,localhost,127.0.0.1"
+      JM_LOG_LEVEL: "info"
+    volumes:
+      - jellymetrics-data:/data
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+
+volumes:
+  jellymetrics-data:

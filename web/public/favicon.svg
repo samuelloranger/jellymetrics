@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title desc">
+  <title id="title">JellyMetrics app icon</title>
+  <desc id="desc">The JellyMetrics play-fin mark in near-black on a projector-amber rounded square.</desc>
+  <rect width="128" height="128" rx="28" fill="#f2b33d"/>
+  <path transform="translate(16 16) scale(0.75)" fill="#111110" d="M16 18C52 24 82 40 110 64C82 88 52 104 16 110C38 86 38 42 16 18Z"/>
+</svg>

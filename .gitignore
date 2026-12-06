@@ -1,6 +1,7 @@
 # Build output
 /web/node_modules/
-/web/dist/
+/web/dist/*
+!/web/dist/.gitkeep
 /web/.svelte-kit/
 /coverage.out
 *.test
@@ -23,3 +24,6 @@
 .DS_Store
 .idea/
 .vscode/
+
+# Local build output
+/bin/

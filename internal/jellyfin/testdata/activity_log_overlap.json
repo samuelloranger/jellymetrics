@@ -1,0 +1,30 @@
+{
+  "Items": [
+    {
+      "Id": 9005,
+      "Name": "Playback started",
+      "Overview": null,
+      "ShortOverview": null,
+      "Type": "playback.start",
+      "ItemId": "0a1b2c3d-1111-4111-8111-000000000001",
+      "Date": "2025-07-12T20:15:00.0000000Z",
+      "UserId": "8f0c0d00-2222-4222-8222-00000000000a",
+      "UserPrimaryImageTag": null,
+      "Severity": "Information"
+    },
+    {
+      "Id": 9007,
+      "Name": "Playback stopped",
+      "Overview": null,
+      "ShortOverview": null,
+      "Type": "playback.stop",
+      "ItemId": "0a1b2c3d-1111-4111-8111-000000000001",
+      "Date": "2025-07-12T20:31:00.0000000Z",
+      "UserId": "8f0c0d00-2222-4222-8222-00000000000a",
+      "UserPrimaryImageTag": null,
+      "Severity": "Information"
+    }
+  ],
+  "TotalRecordCount": 7,
+  "StartIndex": 0
+}

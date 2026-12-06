@@ -1,0 +1,128 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, api, isApiError } from './api'
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function stubFetch(response: Response | Error) {
+  const mock = vi.fn(
+    async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> => {
+      if (response instanceof Error) throw response
+      return response
+    },
+  )
+  vi.stubGlobal('fetch', mock)
+  return mock
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('api setup flow', () => {
+  it('reads setup status from the same-origin contract path without caching', async () => {
+    const fetchMock = stubFetch(
+      jsonResponse({ setup_required: true, setup_complete: false, server_version: '12.4.0' }),
+    )
+
+    const status = await api.setupStatus()
+
+    expect(status.setup_required).toBe(true)
+    expect(status.server_version).toBe('12.4.0')
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('/api/v1/setup/status')
+    expect(init.cache).toBe('no-store')
+    expect(init.credentials).toBe('same-origin')
+    expect(init.method ?? 'GET').toBe('GET')
+  })
+
+  it('posts the bootstrap form as snake_case JSON and parses the response', async () => {
+    const fetchMock = stubFetch(
+      jsonResponse({
+        ok: true,
+        setup_required: false,
+        import_started: true,
+        server_version: '12.4.0',
+      }),
+    )
+
+    const result = await api.submitSetup({
+      bootstrap_code: 'ABCD-1234',
+      jellyfin_url: 'http://jellyfin.lan:8096',
+      api_key: 'secret-key',
+      timezone: 'America/Toronto',
+    })
+
+    expect(result).toMatchObject({ ok: true, setup_required: false, import_started: true })
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('/api/v1/setup')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(String(init.body))).toEqual({
+      bootstrap_code: 'ABCD-1234',
+      jellyfin_url: 'http://jellyfin.lan:8096',
+      api_key: 'secret-key',
+      timezone: 'America/Toronto',
+    })
+  })
+
+  it('turns the contract error shape into a typed ApiError with field messages', async () => {
+    stubFetch(
+      jsonResponse(
+        {
+          error: {
+            code: 'validation_failed',
+            message: 'Some fields need attention.',
+            fields: { api_key: 'The key was rejected by Jellyfin.' },
+          },
+        },
+        422,
+      ),
+    )
+
+    const error = await api.submitSetup({
+      bootstrap_code: 'x',
+      jellyfin_url: 'http://jellyfin.lan:8096',
+      api_key: 'bad',
+      timezone: 'UTC',
+    }).catch((caught: unknown) => caught)
+
+    expect(isApiError(error)).toBe(true)
+    const apiError = error as ApiError
+    expect(apiError.status).toBe(422)
+    expect(apiError.code).toBe('validation_failed')
+    expect(apiError.fields).toEqual({ api_key: 'The key was rejected by Jellyfin.' })
+  })
+
+  it('reports an unreachable server as a network ApiError, not a crash', async () => {
+    stubFetch(new TypeError('Failed to fetch'))
+
+    const error = await api.setupStatus().catch((caught: unknown) => caught)
+
+    expect(isApiError(error)).toBe(true)
+    expect((error as ApiError).status).toBe(0)
+    expect((error as ApiError).code).toBe('network_error')
+  })
+
+  it('adds only defined query parameters for range requests', async () => {
+    const fetchMock = stubFetch(
+      jsonResponse({
+        range: '30d',
+        generated_at: '2026-12-06T00:00:00Z',
+        freshness: { history_import_status: 'complete' },
+        coverage: { history_status: 'observed_range', watch_time_status: 'tracked' },
+        metrics: { plays: 0, observed_watch_seconds: 0, active_viewers: 0 },
+        podium: [],
+        recent_activity: [],
+        quality: { open_count: 0 },
+      }),
+    )
+
+    await api.overview('30d')
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/v1/overview?range=30d')
+  })
+})

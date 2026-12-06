@@ -1,0 +1,134 @@
+import type { Coverage } from './types'
+
+const numberFormat = new Intl.NumberFormat('en-US')
+
+export function formatCount(value: number): string {
+  return numberFormat.format(value)
+}
+
+/** Watch time in whole hours and minutes, never inferred. */
+export function formatWatchTime(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined) return '—'
+  if (seconds < 60) return `${numberFormat.format(Math.round(seconds))} s`
+  const totalMinutes = Math.round(seconds / 60)
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  if (hours === 0) return `${minutes} min`
+  if (minutes === 0) return `${hours} h`
+  return `${hours} h ${minutes} min`
+}
+
+/** Per-play duration for live-observed entries only. */
+export function formatDuration(seconds: number | null): string {
+  if (seconds === null) return 'duration not observed'
+  return formatWatchTime(seconds)
+}
+
+export function formatPercent(value: number | null | undefined): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return '—'
+  const rounded = Math.round(value * 10) / 10
+  return `${rounded}%`
+}
+
+export function formatDateTime(iso: string | undefined | null): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '—'
+  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+}
+
+export function formatDay(iso: string | undefined | null): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '—'
+  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date)
+}
+
+function startOfLocalDay(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+}
+
+/** Local "Today, 8:42 PM" style label used in activity rows. */
+export function formatWhen(iso: string | undefined | null): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '—'
+  const days = Math.round((startOfLocalDay(new Date()) - startOfLocalDay(date)) / 86_400_000)
+  const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(date)
+  if (days === 0) return `Today, ${time}`
+  if (days === 1) return `Yesterday, ${time}`
+  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+}
+
+export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const
+export const WEEKDAYS_LONG = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+] as const
+
+export function weekdayLabel(weekday: number): string {
+  return WEEKDAYS[weekday - 1] ?? '—'
+}
+
+export function weekdayLong(weekday: number): string {
+  return WEEKDAYS_LONG[weekday - 1] ?? '—'
+}
+
+export function hourLabel(hour: number): string {
+  return `${String(hour).padStart(2, '0')}:00`
+}
+
+export function initialOf(name: string): string {
+  const trimmed = name.trim()
+  if (trimmed === '') return '?'
+  const first = Array.from(trimmed)[0] ?? '?'
+  return first.toUpperCase()
+}
+
+export function coverageLines(coverage: Coverage | undefined): string[] {
+  if (!coverage) return []
+  const lines: string[] = []
+  switch (coverage.history_status) {
+    case 'observed_range':
+      lines.push('Play history covers the imported activity-log range.')
+      break
+    case 'partial':
+      lines.push('Play history has gaps inside the imported range.')
+      break
+    case 'prospective_only':
+      lines.push('Play history starts at tracking start; earlier plays are not imported.')
+      break
+    case 'unsupported':
+      lines.push('This server does not expose playable history, so only new plays are counted.')
+      break
+  }
+  switch (coverage.watch_time_status) {
+    case 'tracked':
+      lines.push('Watch time is observed from live sessions.')
+      break
+    case 'partial':
+      lines.push('Watch time is only partially observed; missing sessions are not estimated.')
+      break
+    case 'not_tracked':
+      lines.push('Watch time is not tracked yet; play counts are complete for the covered range.')
+      break
+  }
+  return lines
+}
+
+export function coverageRange(coverage: Coverage | undefined): string {
+  if (!coverage?.history_from && !coverage?.history_to) return ''
+  if (coverage.history_from && coverage.history_to) {
+    return `${formatDay(coverage.history_from)} – ${formatDay(coverage.history_to)}`
+  }
+  return formatDay(coverage.history_from ?? coverage.history_to)
+}
+
+export function rangeLabel(range: string): string {
+  return range === '7d' ? 'Last 7 days' : range === '30d' ? 'Last 30 days' : 'Last 90 days'
+}

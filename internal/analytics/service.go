@@ -1,0 +1,304 @@
+package analytics
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/samuelloranger/jellymetrics/internal/ports"
+	"github.com/samuelloranger/jellymetrics/internal/quality"
+)
+
+// Service composes the persistent reads into the API's range-scoped views.
+type Service struct {
+	store Store
+	// Now is injectable for tests; time.Now when nil.
+	Now func() time.Time
+}
+
+// New builds a Service over store.
+func New(store Store) *Service { return &Service{store: store} }
+
+func (s *Service) now() time.Time {
+	if s.Now != nil {
+		return s.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+// Overview answers "how much watching happened, and who is driving it?".
+func (s *Service) Overview(ctx context.Context, rangeParam string) (Overview, error) {
+	rng, err := ParseRange(rangeParam)
+	if err != nil {
+		return Overview{}, err
+	}
+	now := s.now()
+	window := rng.Window(now)
+	info, err := s.loadContext(ctx)
+	if err != nil {
+		return Overview{}, err
+	}
+	coverage := info.coverageAt(window, now)
+
+	plays, err := s.store.PlaysInRange(ctx, window.From, window.To)
+	if err != nil {
+		return Overview{}, fmt.Errorf("analytics: overview plays: %w", err)
+	}
+	watched, err := s.store.WatchedSecondsInRange(ctx, window.From, window.To)
+	if err != nil {
+		return Overview{}, fmt.Errorf("analytics: overview watch time: %w", err)
+	}
+	viewers, err := s.store.CountActiveViewers(ctx, window.From, window.To)
+	if err != nil {
+		return Overview{}, fmt.Errorf("analytics: overview viewers: %w", err)
+	}
+	counts, err := s.store.PlayCountsByUser(ctx, window.From, window.To)
+	if err != nil {
+		return Overview{}, fmt.Errorf("analytics: overview podium: %w", err)
+	}
+	watchedByUser, err := s.store.WatchedSecondsByUserInRange(ctx, window.From, window.To)
+	if err != nil {
+		return Overview{}, fmt.Errorf("analytics: overview per-user time: %w", err)
+	}
+	recent, err := s.store.RecentActivity(ctx, recentActivityLimit)
+	if err != nil {
+		return Overview{}, fmt.Errorf("analytics: overview recent activity: %w", err)
+	}
+	openQuality, err := s.store.CountQualityFindings(ctx)
+	if err != nil {
+		return Overview{}, fmt.Errorf("analytics: overview quality count: %w", err)
+	}
+
+	return Overview{
+		Range:                string(rng),
+		GeneratedAt:          now,
+		Freshness:            info.freshness(),
+		Coverage:             coverage,
+		Plays:                len(plays),
+		ObservedWatchSeconds: watched,
+		ActiveViewers:        viewers,
+		Podium:               podiumEntries(counts, watchedByUser, coverage.WatchTimeStatus, overviewPodiumLimit),
+		RecentActivity:       recent,
+		QualityOpenCount:     openQuality,
+	}, nil
+}
+
+const (
+	recentActivityLimit  = 12
+	overviewPodiumLimit  = 10
+	fullPodiumLimit      = 50
+	activityDefaultLimit = 50
+)
+
+// Podium ranks users by play count. Observed watch time is secondary context
+// and stays nil when watch time is not tracked for the range.
+func (s *Service) Podium(ctx context.Context, rangeParam string) (Podium, error) {
+	rng, err := ParseRange(rangeParam)
+	if err != nil {
+		return Podium{}, err
+	}
+	now := s.now()
+	window := rng.Window(now)
+	info, err := s.loadContext(ctx)
+	if err != nil {
+		return Podium{}, err
+	}
+	coverage := info.coverageAt(window, now)
+	counts, err := s.store.PlayCountsByUser(ctx, window.From, window.To)
+	if err != nil {
+		return Podium{}, fmt.Errorf("analytics: podium plays: %w", err)
+	}
+	watchedByUser, err := s.store.WatchedSecondsByUserInRange(ctx, window.From, window.To)
+	if err != nil {
+		return Podium{}, fmt.Errorf("analytics: podium watch time: %w", err)
+	}
+	return Podium{
+		Range:    string(rng),
+		Entries:  podiumEntries(counts, watchedByUser, coverage.WatchTimeStatus, fullPodiumLimit),
+		Coverage: coverage,
+	}, nil
+}
+
+func podiumEntries(counts []UserPlays, watchedByUser map[string]int64, watchStatus string, limit int) []PodiumEntry {
+	entries := make([]PodiumEntry, 0, len(counts))
+	for _, row := range counts {
+		if row.UserID == "" || row.Plays <= 0 {
+			continue
+		}
+		entry := PodiumEntry{UserID: row.UserID, UserName: row.UserName, Plays: row.Plays}
+		if watchStatus != WatchNotTracked {
+			seconds := watchedByUser[row.UserID]
+			entry.ObservedWatchSeconds = &seconds
+		}
+		entries = append(entries, entry)
+		if limit > 0 && len(entries) >= limit {
+			break
+		}
+	}
+	return entries
+}
+
+// PeakHours buckets deduplicated play starts by local weekday and hour.
+func (s *Service) PeakHours(ctx context.Context, rangeParam string) (PeakHoursReport, error) {
+	rng, err := ParseRange(rangeParam)
+	if err != nil {
+		return PeakHoursReport{}, err
+	}
+	now := s.now()
+	window := rng.Window(now)
+	info, err := s.loadContext(ctx)
+	if err != nil {
+		return PeakHoursReport{}, err
+	}
+	cells, err := s.store.PeakHoursInRange(ctx, window.From, window.To, info.location)
+	if err != nil {
+		return PeakHoursReport{}, fmt.Errorf("analytics: peak hours: %w", err)
+	}
+	if len(cells) == 0 {
+		cells = PeakCells(nil, info.location)
+	}
+	return PeakHoursReport{
+		Range:    string(rng),
+		Timezone: info.timezoneName,
+		Cells:    cells,
+		Peak:     PeakOf(cells),
+		Coverage: info.coverageAt(window, now),
+	}, nil
+}
+
+// Activity returns one cursor page of merged, deduplicated playback rows.
+func (s *Service) Activity(ctx context.Context, query ActivityQuery) (ActivityPage, error) {
+	window, err := ResolveActivityWindow(query.From, query.To, s.now())
+	if err != nil {
+		return ActivityPage{}, err
+	}
+	cursor, err := DecodeActivityCursor(query.Cursor)
+	if err != nil {
+		return ActivityPage{}, err
+	}
+	rows, err := s.store.ActivityRowsInRange(ctx, window.From, window.To)
+	if err != nil {
+		return ActivityPage{}, fmt.Errorf("analytics: activity rows: %w", err)
+	}
+	info, err := s.loadContext(ctx)
+	if err != nil {
+		return ActivityPage{}, err
+	}
+	page := paginateActivity(rows, cursor, PageSizeOrDefault(query.Limit))
+	page.Coverage = info.coverageAt(window, s.now())
+	return page, nil
+}
+
+// paginateActivity slices rows already sorted newest-first. The cursor is
+// keyset, so rows inserted above the cursor between page loads are simply not
+// revisited.
+func paginateActivity(rows []ActivityRow, cursor *ActivityCursor, limit int) ActivityPage {
+	page := ActivityPage{Items: []ActivityRow{}}
+	start := 0
+	if cursor != nil {
+		for start < len(rows) && !activityRowAfterCursor(rows[start], cursor) {
+			start++
+		}
+	}
+	if start >= len(rows) {
+		return page
+	}
+	end := start + limit
+	if end > len(rows) {
+		end = len(rows)
+	}
+	page.Items = append(page.Items, rows[start:end]...)
+	if end < len(rows) {
+		last := rows[end-1]
+		page.NextCursor = EncodeActivityCursor(last.OccurredAt, last.ID)
+	}
+	return page
+}
+
+// activityRowAfterCursor reports whether row sorts strictly after the cursor in
+// the store's (occurred_at DESC, source_entry_key DESC) order.
+func activityRowAfterCursor(row ActivityRow, cursor *ActivityCursor) bool {
+	if row.OccurredAt.Equal(cursor.OccurredAt) {
+		return row.ID < cursor.ID
+	}
+	return row.OccurredAt.Before(cursor.OccurredAt)
+}
+
+// PageSizeOrDefault is the activity page size helper.
+func PageSizeOrDefault(limit int) int {
+	if limit <= 0 {
+		return activityDefaultLimit
+	}
+	return PageSize(limit)
+}
+
+// Catalog reports library counts and metadata coverage.
+func (s *Service) Catalog(ctx context.Context) (CatalogView, error) {
+	counts, err := s.store.CatalogCounts(ctx)
+	if err != nil {
+		return CatalogView{}, fmt.Errorf("analytics: catalog counts: %w", err)
+	}
+	return CatalogView{
+		TotalItems:         counts.Total,
+		ByType:             counts.ByType,
+		ByResolution:       counts.ByResolution,
+		ResolutionKnownPct: knownPercent(counts.ResolutionKnown, counts.Total),
+		BitrateKnownPct:    knownPercent(counts.BitrateKnown, counts.Total),
+		LastSyncedAt:       cloneTime(counts.LastSyncedAtValue),
+	}, nil
+}
+
+func knownPercent(known, total int) float64 {
+	if total <= 0 {
+		return 0
+	}
+	return float64(known) * 100 / float64(total)
+}
+
+// Quality returns one cursor page of the sorted, read-only findings.
+func (s *Service) Quality(ctx context.Context, cursor string) (QualityPage, error) {
+	offset, err := DecodeCursor(cursor)
+	if err != nil {
+		return QualityPage{}, err
+	}
+	findings, err := s.store.QualityFindings(ctx)
+	if err != nil {
+		return QualityPage{}, fmt.Errorf("analytics: quality findings: %w", err)
+	}
+	page := QualityPage{Items: []quality.Finding{}}
+	if offset >= len(findings) {
+		return page, nil
+	}
+	end := offset + PageSize(0)
+	if end > len(findings) {
+		end = len(findings)
+	}
+	page.Items = append(page.Items, findings[offset:end]...)
+	if end < len(findings) {
+		page.NextCursor = EncodeCursor(end)
+	}
+	return page, nil
+}
+
+// HistoryStatus reports the durable activity-log import state and its gaps.
+func (s *Service) HistoryStatus(ctx context.Context) (HistoryStatus, error) {
+	info, err := s.loadContext(ctx)
+	if err != nil {
+		return HistoryStatus{}, err
+	}
+	gaps := info.gaps
+	if gaps == nil {
+		gaps = []ports.HistoryGap{}
+	}
+	return HistoryStatus{
+		Source:            "jellyfin_activity_log",
+		Status:            info.state.Status,
+		ImportedCount:     info.state.ImportedCount,
+		OldestEntryAt:     cloneTime(info.state.OldestEntryAt),
+		NewestEntryAt:     cloneTime(info.state.NewestEntryAt),
+		LastPolledAt:      cloneTime(info.polledAt),
+		TrackingStartedAt: cloneTime(info.trackingStarted),
+		LastError:         info.state.LastError,
+		Gaps:              gaps,
+	}, nil
+}

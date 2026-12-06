@@ -1,0 +1,367 @@
+package store
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/samuelloranger/jellymetrics/internal/analytics"
+	"github.com/samuelloranger/jellymetrics/internal/ports"
+	"github.com/samuelloranger/jellymetrics/internal/quality"
+)
+
+func openStoreAt(t *testing.T, path string) *Store {
+	t.Helper()
+	s, err := Open(context.Background(), Options{Path: path})
+	if err != nil {
+		t.Fatalf("Open(%s): %v", path, err)
+	}
+	return s
+}
+
+func TestSaveObservedSampleCreditsDeltasAcrossRestart(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "app.db")
+	base := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+
+	s := openStoreAt(t, path)
+	sample := func(at time.Time, observed int64) {
+		t.Helper()
+		if err := s.SaveObservedSample(ctx, ports.ObservedSample{
+			SessionKey: "session-1", UserID: "user-1", ItemID: "item-1",
+			SampleAt: at, ObservedSeconds: observed, Active: true,
+		}); err != nil {
+			t.Fatalf("SaveObservedSample(%v, %d): %v", at, observed, err)
+		}
+	}
+
+	// A first sample with no watch time, then two increasing totals.
+	sample(base, 0)
+	sample(base.Add(20*time.Second), 20)
+	sample(base.Add(40*time.Second), 50)
+	// A replay of a total already credited adds nothing.
+	sample(base.Add(40*time.Second), 50)
+
+	assertSampleCount(t, s, 2)
+	assertSampleSeconds(t, s, base, base.Add(90*time.Second), 50)
+	assertSampleSeconds(t, s, base, base.Add(20*time.Second), 0)
+	assertSampleSeconds(t, s, base.Add(20*time.Second), base.Add(40*time.Second), 20)
+	assertSampleSeconds(t, s, base.Add(40*time.Second), base.Add(60*time.Second), 30)
+
+	// Restart: the next total credits only the increase over the persisted one.
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	s = openStoreAt(t, path)
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+
+	sample(base.Add(60*time.Second), 80)
+	// A stale replay cannot lower the running total or credit anything.
+	sample(base.Add(70*time.Second), 45)
+
+	assertSampleCount(t, s, 3)
+	assertSampleSeconds(t, s, base, base.Add(120*time.Second), 80)
+
+	var stored int64
+	if err := s.read.QueryRowContext(ctx,
+		`SELECT observed_seconds FROM observed_sessions WHERE session_key = ?`, "session-1").Scan(&stored); err != nil {
+		t.Fatalf("read session total: %v", err)
+	}
+	if stored != 80 {
+		t.Fatalf("session total = %d, want 80 (never shrinks)", stored)
+	}
+
+	total, err := s.WatchedSecondsInRange(ctx, base, base.Add(2*time.Minute))
+	if err != nil {
+		t.Fatalf("WatchedSecondsInRange: %v", err)
+	}
+	if total != 80 {
+		t.Fatalf("range total = %d, want 80", total)
+	}
+}
+
+func assertSampleCount(t *testing.T, s *Store, want int) {
+	t.Helper()
+	var count int
+	if err := s.read.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM observed_samples`).Scan(&count); err != nil {
+		t.Fatalf("count samples: %v", err)
+	}
+	if count != want {
+		t.Fatalf("sample rows = %d, want %d", count, want)
+	}
+}
+
+func assertSampleSeconds(t *testing.T, s *Store, from, to time.Time, want int64) {
+	t.Helper()
+	got, err := s.WatchedSecondsInRange(context.Background(), from, to)
+	if err != nil {
+		t.Fatalf("WatchedSecondsInRange(%v, %v): %v", from, to, err)
+	}
+	if got != want {
+		t.Fatalf("watched [%v, %v) = %d, want %d", from, to, got, want)
+	}
+}
+
+func TestPlaysInRangeDedupesLiveAgainstActivityLog(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	base := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+
+	mustUpsertUser(t, s, "user-1", "Alice")
+	if _, err := s.UpsertCatalogItems(ctx, []CatalogItem{
+		{ID: "item-1", Type: "Movie", Name: "Movie"},
+	}, base); err != nil {
+		t.Fatalf("UpsertCatalogItems: %v", err)
+	}
+	if _, err := s.InsertActivityEntries(ctx, []ports.ActivityEntry{
+		{SourceKey: "start-1", Type: "playback.start", ItemID: "item-1", UserID: "user-1", OccurredAt: base},
+		{SourceKey: "stop-1", Type: "playback.stop", ItemID: "item-1", UserID: "user-1", OccurredAt: base.Add(30 * time.Minute)},
+	}); err != nil {
+		t.Fatalf("InsertActivityEntries: %v", err)
+	}
+
+	// The live session starts one minute after the activity-log start: same play.
+	if err := s.SaveObservedSample(ctx, ports.ObservedSample{
+		SessionKey: "live-duplicate", UserID: "user-1", ItemID: "item-1",
+		SampleAt: base.Add(time.Minute), ObservedSeconds: 60, Active: true,
+	}); err != nil {
+		t.Fatalf("SaveObservedSample: %v", err)
+	}
+
+	from, to := base.Add(-time.Hour), base.Add(time.Hour)
+	plays, err := s.PlaysInRange(ctx, from, to)
+	if err != nil {
+		t.Fatalf("PlaysInRange: %v", err)
+	}
+	if len(plays) != 1 {
+		t.Fatalf("plays = %#v, want 1 after dedupe", plays)
+	}
+	if plays[0].Source != analytics.SourceActivityLog || plays[0].ObservedSeconds != nil {
+		t.Fatalf("historical play = %#v", plays[0])
+	}
+
+	// Ten minutes out, the live play is distinct.
+	if err := s.SaveObservedSample(ctx, ports.ObservedSample{
+		SessionKey: "live-distinct", UserID: "user-1", ItemID: "item-1",
+		SampleAt: base.Add(10 * time.Minute), ObservedSeconds: 60, Active: true,
+	}); err != nil {
+		t.Fatalf("SaveObservedSample: %v", err)
+	}
+	plays, err = s.PlaysInRange(ctx, from, to)
+	if err != nil {
+		t.Fatalf("PlaysInRange: %v", err)
+	}
+	if len(plays) != 2 {
+		t.Fatalf("plays = %d, want 2", len(plays))
+	}
+	live := plays[0]
+	if live.Source != analytics.SourceLive || live.ObservedSeconds == nil || *live.ObservedSeconds != 60 {
+		t.Fatalf("live play = %#v", live)
+	}
+
+	rows, err := s.ActivityRowsInRange(ctx, from, to)
+	if err != nil {
+		t.Fatalf("ActivityRowsInRange: %v", err)
+	}
+	types := map[string]int{}
+	for _, row := range rows {
+		types[row.Type]++
+		if row.Source == analytics.SourceActivityLog && row.DurationSeconds != nil {
+			t.Fatalf("historical activity carried a duration: %#v", row)
+		}
+	}
+	if types[analytics.EventPlaybackStart] != 2 || types[analytics.EventPlaybackStop] != 1 {
+		t.Fatalf("activity types = %#v (rows %#v)", types, rows)
+	}
+}
+
+func TestPeakHoursInRangeBucketsLocalTime(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	toronto, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		t.Fatalf("LoadLocation: %v", err)
+	}
+
+	entries := []ports.ActivityEntry{
+		// Monday 2026-11-30 21:00 EST (2026-12-01 02:00 UTC), twice.
+		{SourceKey: "a", Type: "playback_start", OccurredAt: time.Date(2026, 12, 1, 2, 0, 0, 0, time.UTC)},
+		{SourceKey: "b", Type: "Playback.Start", OccurredAt: time.Date(2026, 12, 1, 2, 30, 0, 0, time.UTC)},
+		// Wednesday 2026-12-02 09:00 EST (14:00 UTC).
+		{SourceKey: "c", Type: "playback.start", OccurredAt: time.Date(2026, 12, 2, 14, 0, 0, 0, time.UTC)},
+	}
+	if _, err := s.InsertActivityEntries(ctx, entries); err != nil {
+		t.Fatalf("InsertActivityEntries: %v", err)
+	}
+
+	from := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+	cells, err := s.PeakHoursInRange(ctx, from, to, toronto)
+	if err != nil {
+		t.Fatalf("PeakHoursInRange: %v", err)
+	}
+	if len(cells) != analytics.DaysPerWeek*analytics.HoursPerDay {
+		t.Fatalf("cells = %d", len(cells))
+	}
+	// Weekday 1 (Monday) is index 0; hour 21.
+	if got := cells[21]; got.Weekday != 1 || got.Hour != 21 || got.Count != 2 {
+		t.Fatalf("Monday 21 cell = %#v", got)
+	}
+	// Weekday 3 (Wednesday) hour 9.
+	if got := cells[2*analytics.HoursPerDay+9]; got.Weekday != 3 || got.Hour != 9 || got.Count != 1 {
+		t.Fatalf("Wednesday 09 cell = %#v", got)
+	}
+	if peak := analytics.PeakOf(cells); peak == nil || peak.Weekday != 1 || peak.Hour != 21 {
+		t.Fatalf("peak = %#v", peak)
+	}
+}
+
+func TestCatalogCountsAndQualityReads(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	synced := time.Date(2026, 12, 6, 3, 30, 0, 0, time.UTC)
+	if err := s.SetSetting(ctx, "catalog_synced_at", synced.Format(time.RFC3339)); err != nil {
+		t.Fatalf("SetSetting: %v", err)
+	}
+
+	items := []CatalogItem{
+		{ID: "hd", Type: "Movie", Name: "HD", Width: 1920, Height: 1080, VideoBitrate: 8_000_000, VideoCodec: "h264", Container: "mkv"},
+		{ID: "dvd", Type: "Movie", Name: "DVD", Width: 720, Height: 480},
+		{ID: "thin", Type: "Episode", Name: "Thin", Width: 1280, Height: 720, VideoBitrate: 750_000},
+		{ID: "series", Type: "Series", Name: "Series"},
+	}
+	if _, err := s.UpsertCatalogItems(ctx, items, synced); err != nil {
+		t.Fatalf("UpsertCatalogItems: %v", err)
+	}
+
+	counts, err := s.CatalogCounts(ctx)
+	if err != nil {
+		t.Fatalf("CatalogCounts: %v", err)
+	}
+	if counts.Total != 4 || counts.ResolutionKnown != 3 || counts.BitrateKnown != 2 {
+		t.Fatalf("counts = %#v", counts)
+	}
+	if counts.LastSyncedAtValue == nil || !counts.LastSyncedAtValue.Equal(synced) {
+		t.Fatalf("last synced = %v", counts.LastSyncedAtValue)
+	}
+	if len(counts.ByType) != 3 || counts.ByType[0].Type != "Movie" || counts.ByType[0].Count != 2 {
+		t.Fatalf("by type = %#v", counts.ByType)
+	}
+	resolutions := map[string]int{}
+	for _, row := range counts.ByResolution {
+		resolutions[row.Resolution] = row.Count
+	}
+	if resolutions["1080p"] != 1 || resolutions["720p"] != 1 || resolutions["SD"] != 1 || resolutions["Unknown"] != 1 {
+		t.Fatalf("by resolution = %#v", counts.ByResolution)
+	}
+
+	facts, err := s.MediaFacts(ctx)
+	if err != nil {
+		t.Fatalf("MediaFacts: %v", err)
+	}
+	if len(facts) != 3 {
+		t.Fatalf("facts = %d, want 3 (unknown width excluded)", len(facts))
+	}
+
+	findings := []quality.Finding{}
+	for _, fact := range facts {
+		findings = append(findings, quality.Evaluate(fact)...)
+	}
+	quality.Sort(findings)
+	if err := s.ReplaceQualityFindings(ctx, findings, quality.RulesVersion, synced); err != nil {
+		t.Fatalf("ReplaceQualityFindings: %v", err)
+	}
+	count, err := s.CountQualityFindings(ctx)
+	if err != nil {
+		t.Fatalf("CountQualityFindings: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("findings = %d, want 2", count)
+	}
+
+	stored, err := s.QualityFindings(ctx)
+	if err != nil {
+		t.Fatalf("QualityFindings: %v", err)
+	}
+	if len(stored) != 2 {
+		t.Fatalf("stored findings = %#v", stored)
+	}
+	if stored[0].RuleID != quality.RuleSDWidth || stored[0].ItemName != "DVD" || stored[0].ItemType != "Movie" {
+		t.Fatalf("first finding = %#v", stored[0])
+	}
+	if stored[0].Facts.Width == nil || *stored[0].Facts.Width != 720 {
+		t.Fatalf("facts = %#v", stored[0].Facts)
+	}
+	if stored[1].RuleID != quality.RuleLowBitrate || stored[1].ItemName != "Thin" {
+		t.Fatalf("second finding = %#v", stored[1])
+	}
+
+	version, err := s.QualityRuleVersion(ctx)
+	if err != nil {
+		t.Fatalf("QualityRuleVersion: %v", err)
+	}
+	if version != quality.RulesVersion {
+		t.Fatalf("version = %q", version)
+	}
+
+	// Replacing findings removes stale rows rather than accumulating them.
+	if err := s.ReplaceQualityFindings(ctx, findings[:1], quality.RulesVersion, synced); err != nil {
+		t.Fatalf("ReplaceQualityFindings: %v", err)
+	}
+	if count, err := s.CountQualityFindings(ctx); err != nil || count != 1 {
+		t.Fatalf("count after replace = %d, %v", count, err)
+	}
+}
+
+func TestCatalogUpsertRefreshesGenresAndKeepsFirstSeen(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	first := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	second := first.AddDate(0, 0, 1)
+
+	if _, err := s.UpsertCatalogItems(ctx, []CatalogItem{{
+		ID: "item", Type: "Movie", Name: "Old name", Width: 1920, Genres: []string{"Drama", "Comedy"},
+	}}, first); err != nil {
+		t.Fatalf("first upsert: %v", err)
+	}
+	if _, err := s.UpsertCatalogItems(ctx, []CatalogItem{{
+		ID: "item", Type: "Movie", Name: "New name", Width: 1920, Genres: []string{"Drama"},
+	}}, second); err != nil {
+		t.Fatalf("second upsert: %v", err)
+	}
+
+	var name, firstSeen, lastSeen string
+	if err := s.read.QueryRowContext(ctx,
+		`SELECT name, first_seen_at, last_seen_at FROM media_items WHERE id = 'item'`).
+		Scan(&name, &firstSeen, &lastSeen); err != nil {
+		t.Fatalf("read item: %v", err)
+	}
+	if name != "New name" {
+		t.Fatalf("name = %q", name)
+	}
+	if firstSeen != formatTime(first) || lastSeen != formatTime(second) {
+		t.Fatalf("seen = %q/%q", firstSeen, lastSeen)
+	}
+
+	var genres int
+	if err := s.read.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM media_item_genres WHERE item_id = 'item'`).Scan(&genres); err != nil {
+		t.Fatalf("count genres: %v", err)
+	}
+	if genres != 1 {
+		t.Fatalf("genres = %d, want 1 after replace", genres)
+	}
+}
+
+func mustUpsertUser(t *testing.T, s *Store, id, name string) {
+	t.Helper()
+	if err := s.UpsertUser(context.Background(), ports.User{ID: id, Name: name, LastSeenAt: time.Now().UTC()}); err != nil {
+		t.Fatalf("UpsertUser: %v", err)
+	}
+}
