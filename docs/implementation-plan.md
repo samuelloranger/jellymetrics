@@ -55,6 +55,7 @@ and production build.
 ### Analytics and quality backend
 
 Owns `internal/analytics/`, `internal/quality/`, related handlers and tests.
+Rules are locked in `docs/analytics-rules.md` and `docs/quality-rules.md`.
 Gate: play-count podium, coverage-aware peak hours, observed-only watch time,
 catalog coverage, width-based quality findings, and DST tests.
 
