@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/samuelloranger/jellymetrics/internal/app"
+	"github.com/samuelloranger/jellymetrics/internal/httpapi"
 )
 
 // fakeJellyfin serves the three endpoints ingestion needs. The activity log has
@@ -51,6 +53,19 @@ func fakeJellyfin(t *testing.T, activityHits *atomic.Int64) *httptest.Server {
 	mux.HandleFunc("/Sessions", func(w http.ResponseWriter, r *http.Request) {
 		assertAuth(t, r)
 		writeJSON(t, w, `[]`)
+	})
+	mux.HandleFunc("/Items/Counts", func(w http.ResponseWriter, r *http.Request) {
+		assertAuth(t, r)
+		writeJSON(t, w, `{"MovieCount":0,"SeriesCount":0,"EpisodeCount":0,"ItemCount":0}`)
+	})
+	mux.HandleFunc("/Items", func(w http.ResponseWriter, r *http.Request) {
+		assertAuth(t, r)
+		writeJSON(t, w, `{"Items":[],"TotalRecordCount":0,"StartIndex":0}`)
+	})
+	mux.HandleFunc("/Items/missing/Images/Primary", func(w http.ResponseWriter, r *http.Request) {
+		assertAuth(t, r)
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write([]byte("png"))
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
@@ -183,10 +198,39 @@ func TestIngestionWiringSetupStartsBackfill(t *testing.T) {
 	if wiring.Service() == nil || wiring.Runner() == nil {
 		t.Fatal("service or runner missing after start")
 	}
+	if wiring.Client() == nil {
+		t.Fatal("client missing after start")
+	}
+
+	// The catalog schedule is registered alongside ingestion.
+	catalogRegistered := false
+	for _, status := range wiring.Runner().Status() {
+		if status.Type == "catalog_sync" {
+			catalogRegistered = true
+		}
+	}
+	if !catalogRegistered {
+		t.Fatal("catalog_sync job was not registered")
+	}
+
+	// The image source is wired once setup exists and proxies through the client.
+	image, err := wiring.ImageSource().ItemImage(context.Background(), "missing", 480)
+	if err != nil {
+		t.Fatalf("image proxy after setup: %v", err)
+	}
+	if image.ContentType != "image/png" || string(image.Data) != "png" {
+		t.Fatalf("image = %#v", image)
+	}
 
 	wiring.Stop()
 	if wiring.Runner() != nil {
 		t.Fatal("runner still attached after Stop")
+	}
+	if wiring.Client() != nil {
+		t.Fatal("client still attached after Stop")
+	}
+	if _, err := wiring.ImageSource().ItemImage(context.Background(), "missing", 480); !errors.Is(err, httpapi.ErrNotConfigured) {
+		t.Fatalf("image source after Stop = %v, want ErrNotConfigured", err)
 	}
 }
 

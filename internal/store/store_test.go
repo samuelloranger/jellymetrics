@@ -31,8 +31,8 @@ func TestOpenAppliesMigrationsAndPragmas(t *testing.T) {
 
 	tables := []string{
 		"app_settings", "users", "libraries", "media_items", "media_item_genres",
-		"activity_log_entries", "observed_sessions", "history_import_state",
-		"history_gaps", "quality_findings", "job_runs",
+		"activity_log_entries", "observed_sessions", "observed_samples",
+		"history_import_state", "history_gaps", "quality_findings", "job_runs",
 	}
 	for _, table := range tables {
 		var name string

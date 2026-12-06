@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/samuelloranger/jellymetrics/internal/analytics"
 	"github.com/samuelloranger/jellymetrics/internal/app"
 	"github.com/samuelloranger/jellymetrics/internal/httpapi"
 	"github.com/samuelloranger/jellymetrics/internal/webui"
@@ -71,6 +72,9 @@ func runServe(args []string, stderr io.Writer) error {
 	handler := httpapi.New(httpapi.Deps{
 		Setup:        application.Setup(),
 		Settings:     application,
+		Reports:      analytics.New(application.Store()),
+		Sync:         wiring,
+		Images:       wiring.ImageSource(),
 		Ready:        application.Readiness,
 		Logger:       logger,
 		AllowedHosts: cfg.AllowedHosts,

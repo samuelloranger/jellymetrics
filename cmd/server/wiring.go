@@ -9,10 +9,13 @@ import (
 	"time"
 
 	"github.com/samuelloranger/jellymetrics/internal/app"
+	"github.com/samuelloranger/jellymetrics/internal/catalog"
+	"github.com/samuelloranger/jellymetrics/internal/httpapi"
 	"github.com/samuelloranger/jellymetrics/internal/ingest"
 	"github.com/samuelloranger/jellymetrics/internal/jellyfin"
 	"github.com/samuelloranger/jellymetrics/internal/jobs"
 	"github.com/samuelloranger/jellymetrics/internal/maintenance"
+	"github.com/samuelloranger/jellymetrics/internal/ports"
 )
 
 // ingestionWiring is the composition root for Jellyfin ingestion. It is built
@@ -30,6 +33,7 @@ type ingestionWiring struct {
 	application *app.App
 	runner      *jobs.Runner
 	service     *ingest.Service
+	client      *jellyfin.Client
 	cancel      context.CancelFunc
 	started     bool
 }
@@ -106,6 +110,9 @@ func (w *ingestionWiring) Start(ctx context.Context) (bool, error) {
 	service := ingest.New(w.application.Store(), client)
 	service.Logger = w.logger
 
+	catalogService := catalog.New(w.application.Store(), client)
+	catalogService.Logger = w.logger
+
 	runner := jobs.NewRunner(w.application.Store())
 	runner.Logger = w.logger
 	// Report Jellyfin reachability from the jobs that talk to it, so Settings
@@ -139,6 +146,9 @@ func (w *ingestionWiring) Start(ctx context.Context) (bool, error) {
 	)); err != nil {
 		return false, fmt.Errorf("wiring: register backup job: %w", err)
 	}
+	if err := catalogService.RegisterJobs(runner); err != nil {
+		return false, fmt.Errorf("wiring: register catalog jobs: %w", err)
+	}
 
 	runCtx, cancel := context.WithCancel(ctx)
 	if err := runner.Start(runCtx); err != nil {
@@ -148,6 +158,7 @@ func (w *ingestionWiring) Start(ctx context.Context) (bool, error) {
 
 	w.runner = runner
 	w.service = service
+	w.client = client
 	w.cancel = cancel
 	w.started = true
 	w.logger.Info("ingestion started", slog.String("jellyfin_url", baseURL))
@@ -161,6 +172,7 @@ func (w *ingestionWiring) Stop() {
 	cancel := w.cancel
 	started := w.started
 	w.runner, w.cancel, w.started = nil, nil, false
+	w.service, w.client = nil, nil
 	w.mu.Unlock()
 
 	if cancel != nil {
@@ -213,6 +225,61 @@ func (r *connectionReporter) report(ctx context.Context, ok bool) {
 		r.logger.Warn("could not record Jellyfin connection status",
 			slog.String("error", err.Error()))
 	}
+}
+
+// Client returns the Jellyfin client built at setup, or nil before setup.
+func (w *ingestionWiring) Client() *jellyfin.Client {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.client
+}
+
+// ImageSource returns an image fetcher that resolves the Jellyfin client on
+// every call. The adapter must outlive setup: the server starts accepting
+// requests before an API key exists, and the route must begin working once
+// setup completes instead of staying unconfigured until a restart.
+func (w *ingestionWiring) ImageSource() httpapi.ImageFetcher {
+	return imageSource{wire: w}
+}
+
+// imageSource proxies image requests through the client built at setup.
+type imageSource struct{ wire *ingestionWiring }
+
+func (s imageSource) ItemImage(ctx context.Context, itemID string, maxWidth int) (jellyfin.Image, error) {
+	client := s.wire.Client()
+	if client == nil {
+		return jellyfin.Image{}, httpapi.ErrNotConfigured
+	}
+	return client.ItemImage(ctx, itemID, maxWidth)
+}
+
+func (s imageSource) UserImage(ctx context.Context, userID string) (jellyfin.Image, error) {
+	client := s.wire.Client()
+	if client == nil {
+		return jellyfin.Image{}, httpapi.ErrNotConfigured
+	}
+	return client.UserImage(ctx, userID)
+}
+
+// RunNow starts a job through the running schedule. Before setup it reports
+// ErrNotConfigured so the sync route answers 503 instead of a 500.
+func (w *ingestionWiring) RunNow(ctx context.Context, jobType string) (ports.JobRun, error) {
+	runner := w.Runner()
+	if runner == nil {
+		return ports.JobRun{}, httpapi.ErrNotConfigured
+	}
+	return runner.RunNow(ctx, jobType)
+}
+
+// ListJobRuns reads recent runs for one job type from the store.
+func (w *ingestionWiring) ListJobRuns(ctx context.Context, jobType string, limit int) ([]ports.JobRun, error) {
+	w.mu.Lock()
+	application := w.application
+	w.mu.Unlock()
+	if application == nil {
+		return nil, httpapi.ErrNotConfigured
+	}
+	return application.Store().ListJobRuns(ctx, jobType, limit)
 }
 
 // jellyfinServerInfo adapts the ingestion client to the narrow interface setup

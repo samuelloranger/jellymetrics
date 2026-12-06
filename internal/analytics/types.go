@@ -1,0 +1,236 @@
+// Package analytics turns persisted ingestion data into the range-scoped views
+// the HTTP API exposes.
+//
+// It owns the rules from docs/analytics-rules.md that are not plain SQL: range
+// parsing and UTC half-open windows, play deduplication, coverage and history
+// state, peak-hour bucketing in the configured IANA timezone, and freshness
+// timestamps read from persisted state only. Nothing here keeps state in
+// process memory, so a restart reports the same coverage the database justifies.
+package analytics
+
+import (
+	"context"
+	"time"
+
+	"github.com/samuelloranger/jellymetrics/internal/ports"
+	"github.com/samuelloranger/jellymetrics/internal/quality"
+)
+
+// Activity sources and playback event names used on the wire.
+const (
+	SourceActivityLog = "activity_log"
+	SourceLive        = "live"
+
+	EventPlaybackStart = "playback_start"
+	EventPlaybackStop  = "playback_stop"
+)
+
+// Coverage values from docs/api-contract.md.
+const (
+	HistoryObservedRange  = "observed_range"
+	HistoryPartial        = "partial"
+	HistoryProspective    = "prospective_only"
+	HistoryUnsupported    = "unsupported"
+	WatchNotTracked       = "not_tracked"
+	WatchPartial          = "partial"
+	WatchTracked          = "tracked"
+	HistoryNotStarted     = "not_started"
+	HistoryStatusRunning  = "running"
+	HistoryStatusComplete = "complete"
+	HistoryStatusFailed   = "failed"
+)
+
+// Settings keys this package reads. They mirror internal/app but live here so
+// analytics does not depend on the setup service.
+const (
+	SettingTimezone          = "timezone"
+	SettingTrackingStartedAt = "tracking_started_at"
+	SettingCatalogSyncedAt   = "catalog_synced_at"
+	SettingPollWatermark     = "activity_poll_watermark"
+	SettingSamplerAttempt    = "job.session_sample.last_attempt_at"
+)
+
+// Play is one unique playback start after live/activity-log deduplication.
+type Play struct {
+	ID         string
+	UserID     string
+	UserName   string
+	ItemID     string
+	ItemName   string
+	ItemType   string
+	StartAt    time.Time
+	Source     string
+	SessionKey string
+	// ObservedSeconds is set only for live plays; historical plays never carry
+	// an observed duration.
+	ObservedSeconds *int64
+}
+
+// ActivityRow is one chronological row for /activity. Starts and stops from the
+// activity log are included; live rows are starts only.
+type ActivityRow struct {
+	ID              string
+	Type            string
+	UserID          string
+	UserName        string
+	ItemID          string
+	ItemName        string
+	ItemType        string
+	OccurredAt      time.Time
+	DurationSeconds *int64
+	Source          string
+}
+
+// UserPlays is one podium row before watch time is attached.
+type UserPlays struct {
+	UserID   string
+	UserName string
+	Plays    int
+}
+
+// PeakCell is one weekday/hour bucket. Weekday is 1=Monday through 7=Sunday.
+type PeakCell struct {
+	Weekday int
+	Hour    int
+	Count   int
+}
+
+// TypeCount and ResolutionCount are catalog breakdowns.
+type TypeCount struct {
+	Type  string
+	Count int
+}
+
+type ResolutionCount struct {
+	Resolution string
+	Count      int
+}
+
+// CatalogCounts is the raw catalog aggregate read from media_items.
+type CatalogCounts struct {
+	Total             int
+	ByType            []TypeCount
+	ByResolution      []ResolutionCount
+	ResolutionKnown   int
+	BitrateKnown      int
+	LastSyncedAtValue *time.Time
+}
+
+// Coverage mirrors the API contract's Coverage object.
+type Coverage struct {
+	HistoryFrom     *time.Time
+	HistoryTo       *time.Time
+	HistoryStatus   string
+	WatchTimeStatus string
+}
+
+// Freshness mirrors the API's freshness block.
+type Freshness struct {
+	CatalogSyncedAt       *time.Time
+	ActivityPolledAt      *time.Time
+	HistoryImportStatus   string
+	LiveTrackingStartedAt *time.Time
+}
+
+// PodiumEntry is one ranked user. ObservedWatchSeconds is nil when watch time
+// is not tracked for the range.
+type PodiumEntry struct {
+	UserID               string
+	UserName             string
+	Plays                int
+	ObservedWatchSeconds *int64
+}
+
+// Overview is the /overview payload before JSON encoding.
+type Overview struct {
+	Range                string
+	GeneratedAt          time.Time
+	Freshness            Freshness
+	Coverage             Coverage
+	Plays                int
+	ObservedWatchSeconds int64
+	ActiveViewers        int
+	Podium               []PodiumEntry
+	RecentActivity       []ActivityRow
+	QualityOpenCount     int
+}
+
+// Podium is the /podium payload.
+type Podium struct {
+	Range    string
+	Entries  []PodiumEntry
+	Coverage Coverage
+}
+
+// PeakHoursReport is the /peak-hours payload.
+type PeakHoursReport struct {
+	Range    string
+	Timezone string
+	Cells    []PeakCell
+	Peak     *PeakCell
+	Coverage Coverage
+}
+
+// ActivityQuery selects one page of /activity.
+type ActivityQuery struct {
+	From   time.Time
+	To     time.Time
+	Cursor string
+	Limit  int
+}
+
+// ActivityPage is one page of /activity.
+type ActivityPage struct {
+	Items      []ActivityRow
+	NextCursor string
+	Coverage   Coverage
+}
+
+// CatalogView is the /catalog payload.
+type CatalogView struct {
+	TotalItems         int
+	ByType             []TypeCount
+	ByResolution       []ResolutionCount
+	ResolutionKnownPct float64
+	BitrateKnownPct    float64
+	LastSyncedAt       *time.Time
+}
+
+// QualityPage is the /quality payload.
+type QualityPage struct {
+	Items      []quality.Finding
+	NextCursor string
+}
+
+// HistoryStatus is the /history/status payload.
+type HistoryStatus struct {
+	Source            string
+	Status            string
+	ImportedCount     int64
+	OldestEntryAt     *time.Time
+	NewestEntryAt     *time.Time
+	LastPolledAt      *time.Time
+	TrackingStartedAt *time.Time
+	LastError         string
+	Gaps              []ports.HistoryGap
+}
+
+// Store is the persistence surface analytics needs. It is satisfied by
+// internal/store; tests use a fake.
+type Store interface {
+	GetSettings(ctx context.Context, keys ...string) (map[string]string, error)
+	GetHistoryImportState(ctx context.Context) (ports.HistoryImportState, error)
+	ListHistoryGaps(ctx context.Context) ([]ports.HistoryGap, error)
+
+	PlaysInRange(ctx context.Context, from, to time.Time) ([]Play, error)
+	ActivityRowsInRange(ctx context.Context, from, to time.Time) ([]ActivityRow, error)
+	RecentActivity(ctx context.Context, limit int) ([]ActivityRow, error)
+	CountActiveViewers(ctx context.Context, from, to time.Time) (int, error)
+	WatchedSecondsInRange(ctx context.Context, from, to time.Time) (int64, error)
+	WatchedSecondsByUserInRange(ctx context.Context, from, to time.Time) (map[string]int64, error)
+	PlayCountsByUser(ctx context.Context, from, to time.Time) ([]UserPlays, error)
+	PeakHoursInRange(ctx context.Context, from, to time.Time, loc *time.Location) ([]PeakCell, error)
+	CatalogCounts(ctx context.Context) (CatalogCounts, error)
+	CountQualityFindings(ctx context.Context) (int, error)
+	QualityFindings(ctx context.Context) ([]quality.Finding, error)
+}

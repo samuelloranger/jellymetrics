@@ -129,7 +129,7 @@ func (f *fakeStore) SaveObservedSample(_ context.Context, sample ports.ObservedS
 	row.ItemID = sample.ItemID
 	row.LastPositionTicks = sample.PositionTicks
 	row.LastSampleAt = sample.SampleAt
-	row.ObservedSeconds += sample.ObservedSeconds
+	row.ObservedSeconds = sample.ObservedSeconds
 	row.IsActive = sample.Active
 	f.sessions[sample.SessionKey] = row
 	return nil

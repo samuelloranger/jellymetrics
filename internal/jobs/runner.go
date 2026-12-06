@@ -26,6 +26,7 @@ const (
 	TypeActivityPoll   = "activity_poll"
 	TypeSessionSample  = "session_sample"
 	TypeUserSync       = "user_sync"
+	TypeCatalogSync    = "catalog_sync"
 )
 
 // Job run status values, matching the JobRun API contract.

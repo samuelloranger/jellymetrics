@@ -29,6 +29,9 @@ type SettingsService interface {
 type Deps struct {
 	Setup        SetupService
 	Settings     SettingsService
+	Reports      ReportsService
+	Sync         SyncService
+	Images       ImageFetcher
 	Ready        func(ctx context.Context) (checks map[string]string, ok bool)
 	Logger       *slog.Logger
 	AllowedHosts []string
@@ -47,7 +50,7 @@ func New(deps Deps) http.Handler {
 			return map[string]string{}, true
 		}
 	}
-	h := &handlers{deps: deps}
+	h := &handlers{deps: deps, imageCache: newImageCache(imageCacheEntries)}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", h.healthz)
@@ -55,12 +58,34 @@ func New(deps Deps) http.Handler {
 	mux.HandleFunc("GET /api/v1/setup/status", h.setupStatus)
 	mux.HandleFunc("POST /api/v1/setup", h.submitSetup)
 	mux.HandleFunc("GET /api/v1/settings", h.settings)
+	mux.HandleFunc("GET /api/v1/overview", h.overview)
+	mux.HandleFunc("GET /api/v1/activity", h.activity)
+	mux.HandleFunc("GET /api/v1/podium", h.podium)
+	mux.HandleFunc("GET /api/v1/peak-hours", h.peakHours)
+	mux.HandleFunc("GET /api/v1/catalog", h.catalog)
+	mux.HandleFunc("GET /api/v1/quality", h.quality)
+	mux.HandleFunc("GET /api/v1/history/status", h.historyStatus)
+	mux.HandleFunc("GET /api/v1/sync/status", h.syncStatus)
+	mux.HandleFunc("POST /api/v1/sync", h.runSync)
+	mux.HandleFunc("GET /api/v1/images/item/{id}/primary", h.itemImage)
+	mux.HandleFunc("GET /api/v1/images/user/{id}/primary", h.userImage)
 
 	// Method catch-alls keep wrong-method responses in the contract's JSON
 	// error shape instead of net/http's plain-text 405.
 	mux.HandleFunc("/api/v1/setup/status", h.methodNotAllowed(http.MethodGet))
 	mux.HandleFunc("/api/v1/setup", h.methodNotAllowed(http.MethodPost))
 	mux.HandleFunc("/api/v1/settings", h.methodNotAllowed(http.MethodGet))
+	mux.HandleFunc("/api/v1/overview", h.methodNotAllowed(http.MethodGet))
+	mux.HandleFunc("/api/v1/activity", h.methodNotAllowed(http.MethodGet))
+	mux.HandleFunc("/api/v1/podium", h.methodNotAllowed(http.MethodGet))
+	mux.HandleFunc("/api/v1/peak-hours", h.methodNotAllowed(http.MethodGet))
+	mux.HandleFunc("/api/v1/catalog", h.methodNotAllowed(http.MethodGet))
+	mux.HandleFunc("/api/v1/quality", h.methodNotAllowed(http.MethodGet))
+	mux.HandleFunc("/api/v1/history/status", h.methodNotAllowed(http.MethodGet))
+	mux.HandleFunc("/api/v1/sync/status", h.methodNotAllowed(http.MethodGet))
+	mux.HandleFunc("/api/v1/sync", h.methodNotAllowed(http.MethodPost))
+	mux.HandleFunc("/api/v1/images/item/{id}/primary", h.methodNotAllowed(http.MethodGet))
+	mux.HandleFunc("/api/v1/images/user/{id}/primary", h.methodNotAllowed(http.MethodGet))
 
 	mux.HandleFunc("/", h.notFound)
 
@@ -75,7 +100,8 @@ func New(deps Deps) http.Handler {
 
 // handlers holds the dependencies for the route methods.
 type handlers struct {
-	deps Deps
+	deps       Deps
+	imageCache *imageCache
 }
 
 func (h *handlers) methodNotAllowed(allow string) http.HandlerFunc {

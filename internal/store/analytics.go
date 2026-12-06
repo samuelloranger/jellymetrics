@@ -134,7 +134,13 @@ func (s *Store) ListActiveObservedSessions(ctx context.Context) ([]ports.Observe
 }
 
 // SaveObservedSample upserts one session sample. observed_seconds is the
-// running total computed by ingestion; max_position_ticks only ever grows.
+// running total computed by the sampler; this method credits only the increase
+// since the previously persisted total into observed_samples, in one
+// transaction with the session upsert.
+//
+// Reading the previous total from the database makes restarts and replayed
+// samples safe: a cumulative value that did not grow credits nothing, so watch
+// time is never double-counted. max_position_ticks only ever grows.
 func (s *Store) SaveObservedSample(ctx context.Context, sample ports.ObservedSample) error {
 	if sample.SessionKey == "" {
 		return errors.New("store: observed sample session key is required")
@@ -143,7 +149,29 @@ func (s *Store) SaveObservedSample(ctx context.Context, sample ports.ObservedSam
 		return fmt.Errorf("store: observed sample %q user and item are required", sample.SessionKey)
 	}
 	sampleAt := formatTime(sample.SampleAt)
-	_, err := s.write.ExecContext(ctx, `
+
+	tx, err := s.write.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin observed sample: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var previous int64
+	err = tx.QueryRowContext(ctx,
+		`SELECT observed_seconds FROM observed_sessions WHERE session_key = ?`,
+		sample.SessionKey).Scan(&previous)
+	if errors.Is(err, sql.ErrNoRows) {
+		previous = 0
+	} else if err != nil {
+		return fmt.Errorf("store: read prior observed total %q: %w", sample.SessionKey, err)
+	}
+	credited := sample.ObservedSeconds - previous
+	if credited < 0 {
+		// A cumulative total never shrinks; anything else is a stale replay.
+		credited = 0
+	}
+
+	_, err = tx.ExecContext(ctx, `
 		INSERT INTO observed_sessions
 			(id, session_key, user_id, item_id, started_at, ended_at, observed_seconds,
 			 last_position_ticks, last_sample_at, max_position_ticks, play_method,
@@ -153,7 +181,7 @@ func (s *Store) SaveObservedSample(ctx context.Context, sample ports.ObservedSam
 			user_id = excluded.user_id,
 			item_id = excluded.item_id,
 			ended_at = excluded.ended_at,
-			observed_seconds = excluded.observed_seconds,
+			observed_seconds = max(observed_sessions.observed_seconds, excluded.observed_seconds),
 			last_position_ticks = excluded.last_position_ticks,
 			last_sample_at = excluded.last_sample_at,
 			max_position_ticks = max(observed_sessions.max_position_ticks, excluded.max_position_ticks),
@@ -179,7 +207,38 @@ func (s *Store) SaveObservedSample(ctx context.Context, sample ports.ObservedSam
 	if err != nil {
 		return fmt.Errorf("store: save observed sample %q: %w", sample.SessionKey, err)
 	}
+
+	if credited > 0 {
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO observed_samples
+				(id, session_key, user_id, item_id, sample_at, credited_seconds,
+				 play_method, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			newID(),
+			sample.SessionKey,
+			sample.UserID,
+			sample.ItemID,
+			formatSampleTime(sample.SampleAt),
+			credited,
+			nullString(sample.PlayMethod),
+			formatTime(time.Now().UTC()),
+		)
+		if err != nil {
+			return fmt.Errorf("store: insert observed sample %q: %w", sample.SessionKey, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: commit observed sample %q: %w", sample.SessionKey, err)
+	}
 	return nil
+}
+
+// formatSampleTime writes observed sample instants at fixed second precision.
+// The column is range-filtered with plain string comparison, which only orders
+// correctly when every value has the same width (formatTime trims zeros).
+func formatSampleTime(t time.Time) string {
+	return t.UTC().Format(time.RFC3339)
 }
 
 func endedAtFor(sample ports.ObservedSample, sampleAt string) any {
