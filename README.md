@@ -34,13 +34,14 @@ one persistent `/data` volume. All scheduled jobs run inside the Go process.
 
 ## Local commands
 
-Commands are finalized by the implementation lanes. The intended gates are:
-
 ```sh
-go test ./...
-go test -race ./...
-go vet ./...
-cd web && bun install --frozen-lockfile && bun run build
-cd web && bun run test
-docker build -t jellymetrics:test .
+make check          # go vet + tests + race, plus frontend check and tests
+make build          # builds web/dist, then the static binary in bin/
+make image          # the distroless container, frontend embedded
+docker compose up -d
+docker compose run --rm jellymetrics setup-code   # one-time bootstrap code
 ```
+
+The binary embeds `web/dist`, so run `make web` before a bare `go build` if you
+want a served frontend; without it the server answers 503 on app routes and the
+API still works.

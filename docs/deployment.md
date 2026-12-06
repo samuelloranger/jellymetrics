@@ -9,6 +9,20 @@ import checkpoints, and backups live on one persistent `/data` volume.
 Run exactly one app replica. The scheduler assumes a single writer; horizontal
 replication is not supported in v1.
 
+## Image
+
+`docker build .` produces the only artifact: a distroless `static-debian12`
+image with the frontend compiled into the binary, running as `nonroot`. The
+root filesystem is read-only apart from `/data` (owned by `nonroot`) and `/tmp`
+(`compose.yaml` mounts a tmpfs there). The binary is its own health probe:
+
+```sh
+docker compose run --rm jellymetrics healthcheck
+```
+
+Build with `make image VERSION=1.0.0`; the version is printed in the startup log
+line (`"version"`), and `/healthz` stays the contract's `{"status":"ok"}`.
+
 ## Network and trust boundary
 
 - Bind the app to the LAN, Tailscale, or a private reverse proxy only.
