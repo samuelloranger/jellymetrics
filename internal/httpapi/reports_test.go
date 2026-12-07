@@ -813,3 +813,17 @@ func TestImageCacheSkipsOversizedImages(t *testing.T) {
 		t.Fatalf("replaced entry = %v, %v", image, ok)
 	}
 }
+
+// TestActivityRowsLabelItemsMissingFromTheCatalog pins the wording for a play of
+// something Jellyfin no longer has: the row says so plainly instead of the vague
+// "Unknown item" that read like a sync failure.
+func TestActivityRowsLabelItemsMissingFromTheCatalog(t *testing.T) {
+	rows := activityRowsToDTO([]analytics.ActivityRow{{
+		ID: "entry-1", Type: "playback_start", UserID: "u1", UserName: "Alice",
+		ItemID: "deleted-item", OccurredAt: time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC),
+		Source: analytics.SourceActivityLog,
+	}})
+	if len(rows) != 1 || rows[0].ItemName != "Removed from library" {
+		t.Fatalf("rows = %#v", rows)
+	}
+}

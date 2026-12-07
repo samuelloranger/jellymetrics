@@ -89,13 +89,17 @@ type ActivityResponse = {
   next_cursor: string | null;
   coverage: Coverage;
 };
+```
 
 `series_name` is the parent show for an episode and an empty string for a movie
 or an episode whose series row is not in the synced catalog. `series_id` is
 Jellyfin's parent show id for an episode and empty for a movie; it is present
 even when `series_name` is empty, so the client can request the show poster
 instead of the episode's own still frame.
-```
+
+`item_name` falls back to `Removed from library` when the catalog has no row
+for the item (Jellyfin no longer has it), so a deleted title never reads as an
+app failure.
 
 Historical entries always return `duration_seconds: null`.
 

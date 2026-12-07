@@ -461,7 +461,7 @@ func activityRowsToDTO(rows []analytics.ActivityRow) []activityEntryDTO {
 			UserID:          row.UserID,
 			UserName:        fallback(row.UserName, "Unknown user"),
 			ItemID:          row.ItemID,
-			ItemName:        fallback(row.ItemName, "Unknown item"),
+			ItemName:        fallback(row.ItemName, "Removed from library"),
 			ItemType:        fallback(row.ItemType, "Unknown"),
 			SeriesName:      row.SeriesName,
 			SeriesID:        row.SeriesID,
