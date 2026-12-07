@@ -55,6 +55,7 @@ type Store interface {
 type Source interface {
 	Items(ctx context.Context, q jellyfin.CatalogQuery) (jellyfin.CatalogPage, error)
 	ItemsCounts(ctx context.Context) (jellyfin.ItemCounts, error)
+	Users(ctx context.Context) ([]jellyfin.User, error)
 }
 
 // Service owns catalog sync.
@@ -113,12 +114,26 @@ func (s *Service) Sync(ctx context.Context) (Result, error) {
 	pageSize := s.pageSize()
 	res := Result{}
 
+	// Scope the listing to one user's view. Jellyfin 12 returns a partial
+	// library for an unscoped GET /Items, which silently drops movies and
+	// shows from the catalog, so their plays would read "Unknown item".
+	viewer := ""
+	if users, err := s.Source.Users(ctx); err != nil {
+		s.logger().Warn("catalog: list users failed, listing without a viewer", "error", err)
+	} else {
+		viewer = catalogViewer(users)
+		if viewer == "" {
+			s.logger().Warn("catalog: no user to scope the listing, catalog may be partial")
+		}
+	}
+
 	startIndex := 0
 	for page := 0; page < maxPages; page++ {
 		pg, err := s.Source.Items(ctx, jellyfin.CatalogQuery{
 			StartIndex:       startIndex,
 			Limit:            pageSize,
 			IncludeItemTypes: "Movie,Episode,Series",
+			UserID:           viewer,
 		})
 		if err != nil {
 			return res, fmt.Errorf("catalog: fetch page %d: %w", page, err)
@@ -176,6 +191,34 @@ func (s *Service) Sync(ctx context.Context) (Result, error) {
 	}
 	s.logger().Debug("catalog: synced", "items", res.Items, "findings", res.Findings)
 	return res, nil
+}
+
+// catalogViewer picks the user whose library view is the least filtered: an
+// administrator who sees every folder, then any user who sees every folder,
+// then an administrator, then any enabled user. An empty result means the sync
+// has to list without a viewer and may come back partial.
+func catalogViewer(users []jellyfin.User) string {
+	candidates := make([]jellyfin.User, 0, len(users))
+	for _, user := range users {
+		if user.ID != "" && !user.IsDisabled {
+			candidates = append(candidates, user)
+		}
+	}
+	for _, want := range []func(jellyfin.User) bool{
+		func(u jellyfin.User) bool { return u.IsAdministrator && u.EnableAllFolders },
+		func(u jellyfin.User) bool { return u.EnableAllFolders },
+		func(u jellyfin.User) bool { return u.IsAdministrator },
+	} {
+		for _, user := range candidates {
+			if want(user) {
+				return user.ID
+			}
+		}
+	}
+	if len(candidates) > 0 {
+		return candidates[0].ID
+	}
+	return ""
 }
 
 // Jobs returns the catalog schedule. A missing sync stamp makes the job overdue

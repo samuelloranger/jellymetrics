@@ -61,6 +61,8 @@ type User struct {
 	Name             string
 	IsHidden         bool
 	IsDisabled       bool
+	IsAdministrator  bool
+	EnableAllFolders bool
 	LastActivityDate *time.Time
 }
 
@@ -69,8 +71,10 @@ type userDTO struct {
 	Name             string `json:"Name"`
 	LastActivityDate string `json:"LastActivityDate"`
 	Policy           *struct {
-		IsHidden   bool `json:"IsHidden"`
-		IsDisabled bool `json:"IsDisabled"`
+		IsHidden         bool `json:"IsHidden"`
+		IsDisabled       bool `json:"IsDisabled"`
+		IsAdministrator  bool `json:"IsAdministrator"`
+		EnableAllFolders bool `json:"EnableAllFolders"`
 	} `json:"Policy"`
 }
 
@@ -92,8 +96,10 @@ func (c *Client) Users(ctx context.Context) ([]User, error) {
 			Name: dto.Name,
 			// Jellyfin keeps the hidden flag on the user policy; a nil policy
 			// means "not hidden", which is also what the server reports.
-			IsHidden:   dto.Policy != nil && dto.Policy.IsHidden,
-			IsDisabled: dto.Policy != nil && dto.Policy.IsDisabled,
+			IsHidden:         dto.Policy != nil && dto.Policy.IsHidden,
+			IsDisabled:       dto.Policy != nil && dto.Policy.IsDisabled,
+			IsAdministrator:  dto.Policy != nil && dto.Policy.IsAdministrator,
+			EnableAllFolders: dto.Policy != nil && dto.Policy.EnableAllFolders,
 		}
 		if dto.LastActivityDate != "" {
 			if t, err := ParseTime(dto.LastActivityDate); err == nil {

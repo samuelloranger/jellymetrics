@@ -68,6 +68,10 @@ samples.
 
 - `GET /Items/Counts`
 - `GET /Items` with `Fields=MediaSources,MediaStreams,Path,Genres,DateCreated`
+  and `userId=<id>`. The user scope is required: without it Jellyfin 12
+  answers with a partial library (341 of 827 movies here, plus BoxSets it was
+  told to exclude), so the sync always lists as an administrator with every
+  folder enabled.
 - `BaseItemDto` carries `Id`, `Name`, `Type`, `Container`, `RunTimeTicks`,
   `MediaSources`, `MediaStreams`, `Path`, `Genres`, `DateCreated`, and user data.
 

@@ -73,8 +73,14 @@ type fakeSource struct {
 	pages    map[int]jellyfin.CatalogPage
 	counts   jellyfin.ItemCounts
 	countErr error
+	users    []jellyfin.User
+	usersErr error
 	err      error
 	calls    []jellyfin.CatalogQuery
+}
+
+func (f *fakeSource) Users(context.Context) ([]jellyfin.User, error) {
+	return f.users, f.usersErr
 }
 
 func (f *fakeSource) Items(_ context.Context, q jellyfin.CatalogQuery) (jellyfin.CatalogPage, error) {
@@ -120,6 +126,10 @@ func TestSyncWalksLibraryAndRecomputesQuality(t *testing.T) {
 			},
 		},
 		counts: jellyfin.ItemCounts{MovieCount: 3},
+		users: []jellyfin.User{
+			{ID: "viewer-hidden", Name: "Hidden", IsHidden: true, EnableAllFolders: true},
+			{ID: "viewer-admin", Name: "Admin", IsAdministrator: true, EnableAllFolders: true},
+		},
 	}
 
 	service := &Service{
@@ -148,6 +158,13 @@ func TestSyncWalksLibraryAndRecomputesQuality(t *testing.T) {
 	}
 	if source.calls[0].Limit != 2 {
 		t.Fatalf("page limit = %d, want 2", source.calls[0].Limit)
+	}
+	// Every page is scoped to one user: Jellyfin 12 answers an unscoped
+	// /Items with a partial library.
+	for i, call := range source.calls {
+		if call.UserID != "viewer-admin" {
+			t.Fatalf("call %d user = %q, want the admin with all folders", i, call.UserID)
+		}
 	}
 
 	if len(storeFake.upserted) != 3 {
@@ -256,5 +273,84 @@ func TestNeverSyncedReadsStamp(t *testing.T) {
 	storeFake.getErr = errors.New("database on fire")
 	if _, err := service.neverSynced(context.Background()); err == nil {
 		t.Fatal("neverSynced swallowed a read error")
+	}
+}
+
+func TestCatalogViewerPrefersAnUnfilteredAdministrator(t *testing.T) {
+	cases := []struct {
+		name  string
+		users []jellyfin.User
+		want  string
+	}{
+		{
+			name:  "none",
+			users: nil,
+			want:  "",
+		},
+		{
+			name: "admin with every folder wins over a wider non-admin",
+			users: []jellyfin.User{
+				{ID: "every-folder", EnableAllFolders: true},
+				{ID: "admin", IsAdministrator: true, EnableAllFolders: true},
+			},
+			want: "admin",
+		},
+		{
+			name: "non-admin with every folder before a restricted admin",
+			users: []jellyfin.User{
+				{ID: "restricted-admin", IsAdministrator: true},
+				{ID: "every-folder", EnableAllFolders: true},
+			},
+			want: "every-folder",
+		},
+		{
+			name: "restricted admin before a plain user",
+			users: []jellyfin.User{
+				{ID: "plain"},
+				{ID: "restricted-admin", IsAdministrator: true},
+			},
+			want: "restricted-admin",
+		},
+		{
+			name: "any enabled user before giving up",
+			users: []jellyfin.User{
+				{ID: "plain"},
+			},
+			want: "plain",
+		},
+		{
+			name: "disabled users never list the library",
+			users: []jellyfin.User{
+				{ID: "disabled", IsDisabled: true, EnableAllFolders: true},
+			},
+			want: "",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := catalogViewer(tc.users); got != tc.want {
+				t.Fatalf("catalogViewer = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSyncListsWithoutAViewerWhenUsersFail(t *testing.T) {
+	storeFake := newFakeCatalogStore()
+	source := &fakeSource{
+		usersErr: errors.New("forbidden"),
+		pages:    map[int]jellyfin.CatalogPage{0: {Items: []jellyfin.CatalogItem{{ID: "a", Name: "A", Type: "Movie"}}}},
+	}
+	service := &Service{
+		Store:    storeFake,
+		Source:   source,
+		PageSize: 2,
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	if _, err := service.Sync(context.Background()); err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	if len(source.calls) != 1 || source.calls[0].UserID != "" {
+		t.Fatalf("calls = %#v, want one unscoped call", source.calls)
 	}
 }

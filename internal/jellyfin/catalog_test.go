@@ -62,7 +62,7 @@ func TestItemsParsesCatalogPage(t *testing.T) {
 		}`)
 	})
 
-	page, err := client.Items(context.Background(), CatalogQuery{StartIndex: 200, Limit: 50})
+	page, err := client.Items(context.Background(), CatalogQuery{StartIndex: 200, Limit: 50, UserID: "user-1"})
 	if err != nil {
 		t.Fatalf("Items: %v", err)
 	}
@@ -73,6 +73,7 @@ func TestItemsParsesCatalogPage(t *testing.T) {
 		"IncludeItemTypes": "Movie,Episode,Series",
 		"startIndex":       "200",
 		"limit":            "50",
+		"userId":           "user-1",
 	} {
 		if got := query.Get(key); got != want {
 			t.Errorf("query %s = %q, want %q", key, got, want)

@@ -16,6 +16,10 @@ type CatalogQuery struct {
 	Limit      int
 	// IncludeItemTypes is a CSV such as "Movie,Episode,Series".
 	IncludeItemTypes string
+	// UserID scopes the listing to one user's library view. Jellyfin 12 does
+	// not answer the same question without it: an unscoped GET /Items listed
+	// 341 of 827 movies here and leaked BoxSets past IncludeItemTypes.
+	UserID string
 }
 
 func (q CatalogQuery) values() []Option {
@@ -23,13 +27,17 @@ func (q CatalogQuery) values() []Option {
 	if types == "" {
 		types = "Movie,Episode,Series"
 	}
-	return []Option{
+	opts := []Option{
 		WithQuery("Fields", "MediaSources,MediaStreams,Path,Genres,DateCreated"),
 		WithQuery("Recursive", "true"),
 		WithQuery("IncludeItemTypes", types),
 		WithQuery("startIndex", strconv.Itoa(q.StartIndex)),
 		WithQuery("limit", strconv.Itoa(q.Limit)),
 	}
+	if userID := strings.TrimSpace(q.UserID); userID != "" {
+		opts = append(opts, WithQuery("userId", userID))
+	}
+	return opts
 }
 
 // CatalogItem is the sanitised subset of BaseItemDto the catalog stores.

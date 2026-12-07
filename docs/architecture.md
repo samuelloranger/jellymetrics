@@ -32,6 +32,10 @@
 - Activity-log rows provide play timing and counts, not duration.
 - Imported history contributes to play counts only.
 - `/Sessions` samples every 20 seconds provide observed watch time from the tracking start date.
+- The first sighting of a live session records the item's name, type and
+  parent show, so a play of something added after the last catalog sync still
+  renders with its real title instead of "Unknown item". A row the catalog
+  already synced is never overwritten.
 - Observed time credits only valid consecutive samples where playback position advanced.
 - Credit is capped by elapsed wall time; long gaps and seeks do not create watch time.
 - Podium ranks by observed watch time, with play count as the tie-break and coverage labelled.
@@ -44,6 +48,11 @@
 - Activity-log poll every 5 minutes with a 10-minute overlap window.
 - Session sample every 20 seconds.
 - Initial catalog sync, then daily at 03:30 local.
+- The catalog listing is scoped to one user's view, because Jellyfin 12
+  answers an unscoped `GET /Items` with a partial library (it listed 341 of
+  827 movies here and leaked BoxSets past `IncludeItemTypes`). The sync picks
+  an administrator who sees every folder, then any user who does, then an
+  administrator, then any enabled user.
 - Quality recompute after catalog sync.
 - Weekly SQLite online backup, retain four.
 - On boot, run overdue jobs and resume incomplete imports.
