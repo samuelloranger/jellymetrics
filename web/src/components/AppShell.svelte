@@ -6,6 +6,7 @@
   import UpdatePrompt from './UpdatePrompt.svelte'
   import { SETTINGS_ROUTE } from '$lib/routes'
   import { handleRouteClick, route } from '$lib/router'
+  import { pageTitle } from '$lib/page-title'
   import type { SetupStatus } from '$lib/types'
   import { writable } from 'svelte/store'
 
@@ -31,10 +32,10 @@
     <Sidebar {setup} />
 
     <div class="flex min-h-dvh flex-col pb-[calc(64px+env(safe-area-inset-bottom))] md:pb-0">
-      <header class="flex items-start justify-between gap-4 px-4 pt-5 md:px-8 md:pt-8">
+      <header class="flex items-start justify-between gap-4 px-4 pt-[calc(env(safe-area-inset-top)+1.25rem)] md:px-8 md:pt-8">
         <div class="min-w-0">
           <h1 class="text-[22px] font-semibold leading-tight tracking-[-0.025em] md:text-[24px]">
-            {$route.title}
+            {$pageTitle ?? $route.title}
           </h1>
           <p class="mt-1.5 max-w-prose text-[12px] text-muted md:text-[13px]">{$route.subtitle}</p>
         </div>

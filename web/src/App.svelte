@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import { get } from 'svelte/store'
   import AppShell from '$components/AppShell.svelte'
-  import { initRouter, replaceRoute, route } from '$lib/router'
+  import { initRouter, replaceRoute, route, routeParam } from '$lib/router'
   import { refreshSetupStatus, setupStatus } from '$lib/setup-store'
   import Overview from './routes/Overview.svelte'
   import Activity from './routes/Activity.svelte'
@@ -10,6 +10,7 @@
   import Catalog from './routes/Catalog.svelte'
   import Quality from './routes/Quality.svelte'
   import Settings from './routes/Settings.svelte'
+  import User from './routes/User.svelte'
   import Setup from './routes/Setup.svelte'
 
   onMount(() => {
@@ -48,6 +49,10 @@
       <Quality />
     {:else if $route.id === 'settings'}
       <Settings />
+    {:else if $route.id === 'user'}
+      {#key $routeParam}
+        <User userId={$routeParam ?? ''} />
+      {/key}
     {/if}
   </AppShell>
 {/if}

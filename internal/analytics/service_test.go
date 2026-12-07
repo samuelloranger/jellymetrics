@@ -24,14 +24,19 @@ type fakeStore struct {
 	playCounts    []UserPlays
 	users         []UserPlays
 	peak          []PeakCell
+	genres        GenrePlayCounts
+	sessions      []SessionStat
+	series        []SeriesPlays
+	userRecent    []ActivityRow
 
 	counts       CatalogCounts
 	qualityCount int
 	findings     []quality.Finding
 
-	err      error
-	lastFrom time.Time
-	lastTo   time.Time
+	err        error
+	lastFrom   time.Time
+	lastTo     time.Time
+	lastUserID string
 }
 
 func (f *fakeStore) GetSettings(_ context.Context, keys ...string) (map[string]string, error) {
@@ -91,6 +96,26 @@ func (f *fakeStore) ListUsers(context.Context) ([]UserPlays, error) {
 
 func (f *fakeStore) PeakHoursInRange(context.Context, time.Time, time.Time, *time.Location) ([]PeakCell, error) {
 	return f.peak, f.err
+}
+
+func (f *fakeStore) GenrePlaysInRange(_ context.Context, from, to time.Time, userID string) (GenrePlayCounts, error) {
+	f.lastFrom, f.lastTo, f.lastUserID = from, to, userID
+	return f.genres, f.err
+}
+
+func (f *fakeStore) SessionStatsInRange(_ context.Context, from, to time.Time, userID string) ([]SessionStat, error) {
+	f.lastFrom, f.lastTo, f.lastUserID = from, to, userID
+	return f.sessions, f.err
+}
+
+func (f *fakeStore) SeriesPlaysInRange(_ context.Context, from, to time.Time, userID string) ([]SeriesPlays, error) {
+	f.lastFrom, f.lastTo, f.lastUserID = from, to, userID
+	return f.series, f.err
+}
+
+func (f *fakeStore) RecentActivityForUser(_ context.Context, userID string, _ int) ([]ActivityRow, error) {
+	f.lastUserID = userID
+	return f.userRecent, f.err
 }
 
 func (f *fakeStore) CatalogCounts(context.Context) (CatalogCounts, error) {
@@ -503,5 +528,172 @@ func TestServicePropagatesStoreErrors(t *testing.T) {
 	}
 	if _, err := newTestService(store, now).Catalog(context.Background()); err == nil {
 		t.Fatal("Catalog swallowed a store error")
+	}
+}
+
+func TestGenresReport(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	store := newServiceTestStore(now)
+	store.genres = GenrePlayCounts{
+		Genres:     []GenrePlays{{Genre: "Drama", Plays: 4}, {Genre: "Comedy", Plays: 2}},
+		TotalPlays: 3,
+	}
+
+	view, err := newTestService(store, now).Genres(context.Background(), "30d")
+	if err != nil {
+		t.Fatalf("Genres: %v", err)
+	}
+	if view.Range != "30d" || view.TotalPlays != 3 || len(view.Genres) != 2 {
+		t.Fatalf("genres = %#v", view)
+	}
+	if view.Genres[0].Genre != "Drama" || view.Genres[0].Plays != 4 {
+		t.Fatalf("first genre = %#v", view.Genres[0])
+	}
+	if view.Coverage.WatchTimeStatus != WatchTracked {
+		t.Fatalf("coverage = %#v", view.Coverage)
+	}
+}
+
+func TestGenresEmptyIsNonNil(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	view, err := newTestService(newServiceTestStore(now), now).Genres(context.Background(), "7d")
+	if err != nil {
+		t.Fatalf("Genres: %v", err)
+	}
+	if view.Genres == nil || len(view.Genres) != 0 || view.TotalPlays != 0 {
+		t.Fatalf("empty genres = %#v", view)
+	}
+}
+
+func TestPlaybackSplitsSessions(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	store := newServiceTestStore(now)
+	store.sessions = []SessionStat{
+		{SessionKey: "a", UserID: "u1", UserName: "Alice", DeviceName: "TV", ClientName: "Jellyfin", PlayMethod: "DirectPlay", ObservedSeconds: 100},
+		{SessionKey: "b", UserID: "u1", UserName: "Alice", DeviceName: "TV", ClientName: "Jellyfin", PlayMethod: "Transcode", ObservedSeconds: 300},
+		{SessionKey: "c", UserID: "u2", UserName: "Bob", DeviceName: "Phone", ClientName: "Web", PlayMethod: "", ObservedSeconds: 100},
+		{SessionKey: "d", UserID: "u2", UserName: "Bob", DeviceName: "Phone", ClientName: "Web", PlayMethod: "Remux", ObservedSeconds: 100},
+	}
+
+	view, err := newTestService(store, now).Playback(context.Background(), "7d")
+	if err != nil {
+		t.Fatalf("Playback: %v", err)
+	}
+	if len(view.Methods) != 3 {
+		t.Fatalf("methods = %#v", view.Methods)
+	}
+	wantMethods := []struct {
+		method  string
+		seconds int64
+		share   float64
+	}{
+		{PlayMethodDirectPlay, 100, float64(100) * 100 / 600},
+		{PlayMethodTranscode, 300, float64(300) * 100 / 600},
+		{PlayMethodUnknown, 200, float64(200) * 100 / 600},
+	}
+	for i, want := range wantMethods {
+		got := view.Methods[i]
+		if got.Method != want.method || got.ObservedWatchSeconds != want.seconds || got.SharePercent != want.share {
+			t.Fatalf("method %d = %#v, want %#v", i, got, want)
+		}
+	}
+	if view.Methods[2].Sessions != 2 {
+		t.Fatalf("unknown sessions = %d, want 2", view.Methods[2].Sessions)
+	}
+	if len(view.Devices) != 2 || view.Devices[0].DeviceName != "TV" || view.Devices[0].ObservedWatchSeconds != 400 || view.Devices[0].Sessions != 2 {
+		t.Fatalf("devices = %#v", view.Devices)
+	}
+	if len(view.Users) != 2 || view.Users[0].UserID != "u1" || view.Users[0].TranscodedSeconds != 300 || view.Users[0].ObservedWatchSeconds != 400 {
+		t.Fatalf("users = %#v", view.Users)
+	}
+}
+
+func TestPlaybackEmptyIsNonNil(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	view, err := newTestService(newServiceTestStore(now), now).Playback(context.Background(), "7d")
+	if err != nil {
+		t.Fatalf("Playback: %v", err)
+	}
+	if view.Methods == nil || view.Devices == nil || view.Users == nil {
+		t.Fatalf("empty playback = %#v", view)
+	}
+}
+
+func TestUserDetailSummarizesOneUser(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	store := newServiceTestStore(now)
+	store.users = []UserPlays{
+		{UserID: "u1", UserName: "Alice"},
+		{UserID: "u2", UserName: "Bob"},
+	}
+	// Toronto is UTC-5 in December: 06:00Z is 01:00 local, 03:00Z is 22:00 the
+	// previous local day.
+	store.plays = []Play{
+		{ID: "p3", UserID: "u1", ItemID: "i1", StartAt: time.Date(2026, 12, 6, 6, 0, 0, 0, time.UTC)},
+		{ID: "p2", UserID: "u1", ItemID: "i1", StartAt: time.Date(2026, 12, 6, 3, 0, 0, 0, time.UTC)},
+		{ID: "p1", UserID: "u1", ItemID: "i1", StartAt: time.Date(2026, 12, 5, 3, 0, 0, 0, time.UTC)},
+		{ID: "other", UserID: "u2", ItemID: "i2", StartAt: time.Date(2026, 12, 6, 5, 0, 0, 0, time.UTC)},
+	}
+	store.sessions = []SessionStat{
+		{SessionKey: "s1", UserID: "u1", UserName: "Alice", DeviceName: "TV", ClientName: "Jellyfin", PlayMethod: "Transcode", ObservedSeconds: 120},
+		{SessionKey: "s2", UserID: "u1", UserName: "Alice", DeviceName: "TV", ClientName: "Jellyfin", PlayMethod: "DirectPlay", ObservedSeconds: 60},
+	}
+	store.genres = GenrePlayCounts{Genres: []GenrePlays{{Genre: "Drama", Plays: 2}}, TotalPlays: 3}
+	store.series = []SeriesPlays{{Name: "Show", Plays: 2}}
+	store.userRecent = []ActivityRow{{ID: "recent", Type: EventPlaybackStart}}
+
+	view, err := newTestService(store, now).UserDetail(context.Background(), "u1", "7d")
+	if err != nil {
+		t.Fatalf("UserDetail: %v", err)
+	}
+	if view.UserID != "u1" || view.UserName != "Alice" || view.Range != "7d" {
+		t.Fatalf("identity = %#v", view)
+	}
+	if view.Plays != 3 || view.ObservedWatchSeconds != 180 || view.ActiveDays != 3 {
+		t.Fatalf("metrics = plays %d watched %d days %d", view.Plays, view.ObservedWatchSeconds, view.ActiveDays)
+	}
+	if view.PeakHour == nil || *view.PeakHour != 22 {
+		t.Fatalf("peak hour = %v", view.PeakHour)
+	}
+	wantLast := time.Date(2026, 12, 6, 6, 0, 0, 0, time.UTC)
+	if view.LastWatchedAt == nil || !view.LastWatchedAt.Equal(wantLast) {
+		t.Fatalf("last watched = %v", view.LastWatchedAt)
+	}
+	if len(view.Devices) != 1 || view.Devices[0].Sessions != 2 || view.Devices[0].ObservedWatchSeconds != 180 {
+		t.Fatalf("devices = %#v", view.Devices)
+	}
+	if len(view.PlayMethods) != 2 || len(view.Series) != 1 || len(view.Genres) != 1 || len(view.RecentActivity) != 1 {
+		t.Fatalf("detail lists = %#v", view)
+	}
+	if store.lastUserID != "u1" {
+		t.Fatalf("user filter passed = %q", store.lastUserID)
+	}
+}
+
+func TestUserDetailUnknownUser(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	_, err := newTestService(newServiceTestStore(now), now).UserDetail(context.Background(), "ghost", "7d")
+	if !errors.Is(err, ErrUserNotFound) {
+		t.Fatalf("error = %v, want ErrUserNotFound", err)
+	}
+}
+
+func TestUserDetailEmptyListsAreNonNil(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	store := newServiceTestStore(now)
+	store.users = []UserPlays{{UserID: "u1", UserName: "Alice"}}
+
+	view, err := newTestService(store, now).UserDetail(context.Background(), "u1", "7d")
+	if err != nil {
+		t.Fatalf("UserDetail: %v", err)
+	}
+	if view.Series == nil || view.Genres == nil || view.Devices == nil || view.PlayMethods == nil || view.RecentActivity == nil {
+		t.Fatalf("empty lists = %#v", view)
+	}
+	if view.PeakHour != nil || view.LastWatchedAt != nil {
+		t.Fatalf("empty pointers = peak %v last %v", view.PeakHour, view.LastWatchedAt)
+	}
+	if view.Plays != 0 || view.ObservedWatchSeconds != 0 || view.ActiveDays != 0 {
+		t.Fatalf("empty metrics = %#v", view)
 	}
 }

@@ -9,6 +9,9 @@ content. Every block owns loading, empty, zero, partial, stale, and error states
 - Mobile: fixed four-item bottom navigation for Overview, Activity, Insights,
   Catalog with safe-area padding.
 - Settings is a gear link in the page header.
+- The header, main and footer respect `env(safe-area-inset-top)` and
+  `env(safe-area-inset-bottom)`: in a standalone iOS PWA the page title must
+  clear the status bar and Dynamic Island at scroll position zero.
 - Active navigation changes text brightness, not accent color.
 - Product mark and name sit at the top of the shell.
 
@@ -51,13 +54,34 @@ Question: **what played, when, and by whom?**
 
 ## Insights `/insights`
 
-Question: **who watches most, and when does the house watch?**
+Question: **who watches most, when does the house watch, and what does it cost to serve?**
 
-- Podium ranked by plays.
+- Podium ranked by observed watch time; every row links to that user's page.
 - Peak-hours weekday-by-hour heatmap with a text summary of the peak.
 - Coverage-aware watch-time chart or breakdown.
+- Genre mix: plays per genre, ranked; a title with several genres counts in
+  each, and the panel says so.
+- Delivery: direct play vs transcode split by observed watch time, the devices
+  that served it, and who transcodes most. Every number comes from observed
+  samples, so the panel is honestly empty while watch time is untracked.
 - No AI search, no widget grid, no duplicate podium blocks.
 - Accessible text summary for every chart.
+
+## User `/users/{id}`
+
+Question: **what does this person watch, on what, and when?**
+
+- Heading is the person's name; range control 7d / 30d / 90d.
+- Metrics: plays, observed watch time, active days, last watched.
+- Top shows (grouped by parent series, movies by title), genres, devices, and
+  playback methods, each ranked and bar-labelled with real counts. Plays whose
+  item left the catalog are counted in the totals but never ranked as an
+  "unknown" show.
+- Peak hour in local time, only when the range has plays.
+- Recent activity for that user, reusing the Activity row layout.
+- Coverage note: watch time stays labelled partial or untracked, and a user
+  with no plays in the range shows zeroes rather than an error.
+- Unknown user ids get a not-found state with a link back to Insights.
 
 ## Catalog `/catalog`
 

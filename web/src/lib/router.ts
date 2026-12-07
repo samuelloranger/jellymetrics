@@ -1,17 +1,19 @@
-import { writable } from 'svelte/store'
-import { matchRoute, type RouteDef } from './routes'
+import { get, writable } from 'svelte/store'
+import { matchRoute, type RouteDef, type RouteMatch } from './routes'
+import { documentTitleFor, pageTitle, resolveDocumentTitle } from './page-title'
 
 function readLocation(): { pathname: string; search: string } {
   if (typeof window === 'undefined') return { pathname: '/', search: '' }
   return { pathname: window.location.pathname, search: window.location.search }
 }
 
-function resolve(pathname: string) {
-  return matchRoute(pathname).route
-}
+const initialMatch = matchRoute(readLocation().pathname)
 
 /** The route currently rendered by the shell. */
-export const route = writable<RouteDef>(resolve(readLocation().pathname))
+export const route = writable<RouteDef>(initialMatch.route)
+
+/** Dynamic segment of the current route (the user id on /users/<id>), else null. */
+export const routeParam = writable<string | null>(initialMatch.param ?? null)
 
 export function currentPath(): string {
   const { pathname, search } = readLocation()
@@ -28,21 +30,26 @@ export function navigate(to: string, options: { replace?: boolean } = {}): void 
   if (options.replace) window.history.replaceState({}, '', target)
   else window.history.pushState({}, '', target)
 
-  route.set(resolve(url.pathname))
-  syncDocumentTitle(url.pathname)
+  applyMatch(matchRoute(url.pathname))
   window.scrollTo(0, 0)
 }
 
-function syncDocumentTitle(pathname: string): void {
+function syncDocumentTitle(routeTitle: string): void {
   if (typeof document === 'undefined') return
-  const matched = matchRoute(pathname).route
-  document.title = matched.title === 'Overview' ? 'JellyMetrics' : `${matched.title} · JellyMetrics`
+  document.title = resolveDocumentTitle(routeTitle)
+}
+
+function applyMatch(match: RouteMatch): void {
+  route.set(match.route)
+  routeParam.set(match.param ?? null)
+  // A page title belongs to the page that set it; navigation starts fresh.
+  pageTitle.set(null)
+  syncDocumentTitle(match.route.title)
 }
 
 export function applyLocation(): void {
   const { pathname } = readLocation()
-  route.set(resolve(pathname))
-  syncDocumentTitle(pathname)
+  applyMatch(matchRoute(pathname))
 }
 
 /** Starts history navigation; returns the teardown for Svelte's onMount. */
@@ -51,7 +58,16 @@ export function initRouter(): () => void {
   applyLocation()
   const onPopState = () => applyLocation()
   window.addEventListener('popstate', onPopState)
-  return () => window.removeEventListener('popstate', onPopState)
+  // Detail pages set their own heading after loading; keep the document title
+  // in step when they set or clear it.
+  const unsubscribeTitle = pageTitle.subscribe((title) => {
+    if (typeof document === 'undefined') return
+    document.title = title ? documentTitleFor(title) : resolveDocumentTitle(get(route).title)
+  })
+  return () => {
+    window.removeEventListener('popstate', onPopState)
+    unsubscribeTitle()
+  }
 }
 
 /**

@@ -2,9 +2,11 @@ import type {
   ActivityResponse,
   ApiErrorBody,
   CatalogResponse,
+  GenreResponse,
   HistoryStatus,
   OverviewResponse,
   PeakHoursResponse,
+  PlaybackResponse,
   PodiumResponse,
   QualityResponse,
   Range,
@@ -14,6 +16,7 @@ import type {
   SetupStatus,
   SyncResponse,
   SyncStatus,
+  UserDetailResponse,
 } from './types'
 
 const API_ROOT = '/api/v1'
@@ -97,6 +100,10 @@ export const api = {
     request<ActivityResponse>(`${API_ROOT}/activity${query(params)}`),
   podium: (range: Range) => request<PodiumResponse>(`${API_ROOT}/podium${query({ range })}`),
   peakHours: (range: Range) => request<PeakHoursResponse>(`${API_ROOT}/peak-hours${query({ range })}`),
+  genres: (range: Range) => request<GenreResponse>(`${API_ROOT}/genres${query({ range })}`),
+  playback: (range: Range) => request<PlaybackResponse>(`${API_ROOT}/playback${query({ range })}`),
+  userDetail: (userId: string, range: Range) =>
+    request<UserDetailResponse>(`${API_ROOT}/users/${encodeURIComponent(userId)}${query({ range })}`),
   catalog: () => request<CatalogResponse>(`${API_ROOT}/catalog`),
   quality: (cursor?: string) => request<QualityResponse>(`${API_ROOT}/quality${query({ cursor })}`),
   historyStatus: () => request<HistoryStatus>(`${API_ROOT}/history/status`),

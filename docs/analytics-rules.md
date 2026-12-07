@@ -34,6 +34,34 @@
 - Coverage is `not_tracked` before tracking started, `partial` when tracking or
   sampling has gaps, and `tracked` only when the full range is covered.
 
+## Genres
+
+- Genre plays use the same deduplicated play set as the podium; it is a count of
+  plays, never of samples or seconds.
+- A title with several genres contributes one play to each, so shares overlap.
+  The UI states this rather than normalising the numbers.
+- Genre links come from `media_item_genres`, synced with the catalog. A play for
+  an item with no synced genre is counted in no genre row.
+
+## Delivery
+
+- Direct play, direct stream and transcode are measured from observed samples,
+  grouped by the session's play method. When the session row has no method, the
+  sample's own method fills in before the session is called unknown.
+- Shares are shares of observed watch seconds, not of session counts: CPU cost
+  tracks minutes served, not plays started.
+- Devices come from the session's reported `DeviceName`/`Client`. A session
+  without them is labelled unknown; the raw values are never invented.
+- These panels are empty, not zero-filled, while watch time is `not_tracked`.
+
+## Per-user views
+
+- A user page reuses the podium numbers for the same range, so its plays and
+  observed seconds always match that person's podium row.
+- `active_days` counts distinct local calendar days with a play.
+- `peak_hour` uses the same local-time bucketing as the peak-hours heatmap.
+- Top shows group episodes by their parent series and movies by their own name.
+
 ## Peak hours
 
 - Count unique play starts, not stop events or observed samples.

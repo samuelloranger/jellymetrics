@@ -95,6 +95,66 @@ export type PeakHoursResponse = {
   coverage: Coverage
 }
 
+export type PlayMethod = 'DirectPlay' | 'DirectStream' | 'Transcode' | 'Unknown'
+
+export type DeviceEntry = {
+  device_name: string
+  client_name: string
+  sessions: number
+  observed_watch_seconds: number
+}
+
+export type GenreResponse = {
+  range: string
+  genres: Array<{ genre: string; plays: number }>
+  total_plays: number
+  coverage: Coverage
+}
+
+export type PlayMethodEntry = {
+  method: PlayMethod
+  sessions: number
+  observed_watch_seconds: number
+  share_percent: number
+}
+
+export type PlaybackUserEntry = {
+  user_id: string
+  user_name: string
+  transcoded_seconds: number
+  observed_watch_seconds: number
+}
+
+export type PlaybackResponse = {
+  range: string
+  methods: PlayMethodEntry[]
+  devices: DeviceEntry[]
+  users: PlaybackUserEntry[]
+  coverage: Coverage
+}
+
+export type UserDetailResponse = {
+  range: string
+  user: { user_id: string; user_name: string }
+  metrics: {
+    plays: number
+    observed_watch_seconds: number
+    active_days: number
+    last_watched_at?: string
+  }
+  series: Array<{ name: string; plays: number }>
+  genres: Array<{ genre: string; plays: number }>
+  devices: DeviceEntry[]
+  play_methods: Array<{
+    method: PlayMethod
+    sessions: number
+    observed_watch_seconds: number
+  }>
+  peak_hour: number | null
+  recent_activity: ActivityEntry[]
+  coverage: Coverage
+}
+
 export type CatalogResponse = {
   total_items: number
   by_type: Array<{ type: string; count: number }>

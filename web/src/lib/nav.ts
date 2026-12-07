@@ -8,6 +8,7 @@ const NAV_ICONS: Record<RouteId, IconName> = {
   catalog: 'catalog',
   quality: 'quality',
   settings: 'settings',
+  user: 'user',
   setup: 'lock',
 }
 

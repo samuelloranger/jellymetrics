@@ -5,6 +5,7 @@ export type RouteId =
   | 'catalog'
   | 'quality'
   | 'settings'
+  | 'user'
   | 'setup'
 
 export type RouteDef = {
@@ -67,6 +68,16 @@ export const ROUTES: readonly RouteDef[] = [
     shell: true,
   },
   {
+    // Detail route: the path is a template; matchRoute exposes the id as
+    // RouteMatch.param (/users/<user_id>).
+    id: 'user',
+    path: '/users/:user_id',
+    label: 'User',
+    title: 'User',
+    subtitle: 'One viewer’s plays, watch time, and habits.',
+    shell: true,
+  },
+  {
     id: 'setup',
     path: '/setup',
     label: 'Setup',
@@ -87,12 +98,18 @@ export const SIDEBAR_NAV: readonly RouteDef[] = ROUTES.filter((route) =>
 )
 
 export const SETTINGS_ROUTE = ROUTES.find((route) => route.id === 'settings') as RouteDef
+const USER_ROUTE = ROUTES.find((route) => route.id === 'user') as RouteDef
 const OVERVIEW_ROUTE = ROUTES[0] as RouteDef
+
+/** Template segment for the user detail route: /users/<user_id>. */
+const USER_PATH = /^\/users\/([^/]+)$/
 
 export type RouteMatch = {
   route: RouteDef
   /** True when the path is unknown and the shell fell back to Overview. */
   fallback: boolean
+  /** Dynamic segment of a template route (the user id on /users/<id>). */
+  param?: string
 }
 
 /** Normalizes a pathname: leading slash, no trailing slash, no empty value. */
@@ -102,8 +119,21 @@ export function normalizePath(pathname: string): string {
   return trimmed === '' ? '/' : trimmed
 }
 
+function decodeParam(value: string): string | null {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return null
+  }
+}
+
 export function matchRoute(pathname: string): RouteMatch {
   const path = normalizePath(pathname.split('?')[0] ?? '/')
+  const user = USER_PATH.exec(path)
+  if (user) {
+    const param = decodeParam(user[1] ?? '')
+    if (param) return { route: USER_ROUTE, fallback: false, param }
+  }
   const route = ROUTES.find((candidate) => candidate.path === path)
   if (route) return { route, fallback: false }
   if (path === '/') return { route: OVERVIEW_ROUTE, fallback: false }

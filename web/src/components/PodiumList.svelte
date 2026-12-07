@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatCount, formatWatchTime, initialOf } from '$lib/format'
+  import { handleRouteClick } from '$lib/router'
   import type { Coverage, PodiumEntry } from '$lib/types'
 
   let {
@@ -34,43 +35,50 @@
 {#if ranked.length === 0}
   <p class="text-[13px] text-muted">No plays in this range yet.</p>
 {:else}
-  <ol class="grid gap-3.5">
+  <ol class="grid gap-1">
     {#each ranked as entry, index (entry.user_id)}
-      <li class="grid grid-cols-[24px_34px_minmax(0,1fr)_auto] items-center gap-3">
-        <span class="text-right text-[12px] text-faint tabular">{index + 1}</span>
-        <span
-          class="grid size-[34px] place-items-center rounded-full bg-raised text-[12px] font-semibold text-ink"
-          aria-hidden="true"
+      <li>
+        <a
+          href={`/users/${encodeURIComponent(entry.user_id)}`}
+          data-route
+          onclick={handleRouteClick}
+          class="grid min-h-11 grid-cols-[24px_34px_minmax(0,1fr)_auto] items-center gap-3 rounded-xl py-1.5 hover:bg-raised/60"
         >
-          {initialOf(entry.user_name)}
-        </span>
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-baseline gap-x-2">
-            <span class="truncate text-[14px] font-medium text-ink">{entry.user_name}</span>
-            <span class="text-[12px] text-muted">
-              {#if byTime}
-                · {formatCount(entry.plays)}
-                {entry.plays === 1 ? 'play' : 'plays'}
-              {:else}
-                · watch time not tracked
-              {/if}
-            </span>
+          <span class="text-right text-[12px] text-faint tabular">{index + 1}</span>
+          <span
+            class="grid size-[34px] place-items-center rounded-full bg-raised text-[12px] font-semibold text-ink"
+            aria-hidden="true"
+          >
+            {initialOf(entry.user_name)}
+          </span>
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-baseline gap-x-2">
+              <span class="truncate text-[14px] font-medium text-ink">{entry.user_name}</span>
+              <span class="text-[12px] text-muted">
+                {#if byTime}
+                  · {formatCount(entry.plays)}
+                  {entry.plays === 1 ? 'play' : 'plays'}
+                {:else}
+                  · watch time not tracked
+                {/if}
+              </span>
+            </div>
+            <div class="mt-1.5 h-[5px] overflow-hidden rounded-full bg-raised" aria-hidden="true">
+              <div
+                class="h-full rounded-full bg-accent"
+                style={`width: ${Math.max(4, Math.round((barValue(entry) / top) * 100))}%`}
+              ></div>
+            </div>
           </div>
-          <div class="mt-1.5 h-[5px] overflow-hidden rounded-full bg-raised" aria-hidden="true">
-            <div
-              class="h-full rounded-full bg-accent"
-              style={`width: ${Math.max(4, Math.round((barValue(entry) / top) * 100))}%`}
-            ></div>
-          </div>
-        </div>
-        <span class="text-right text-[12px] text-muted tabular">
-          {#if byTime}
-            {formatWatchTime(entry.observed_watch_seconds)}
-            <span class="sr-only">observed</span>
-          {:else}
-            {formatCount(entry.plays)}<span class="sr-only"> plays</span>
-          {/if}
-        </span>
+          <span class="pr-1 text-right text-[12px] text-muted tabular">
+            {#if byTime}
+              {formatWatchTime(entry.observed_watch_seconds)}
+              <span class="sr-only">observed</span>
+            {:else}
+              {formatCount(entry.plays)}<span class="sr-only"> plays</span>
+            {/if}
+          </span>
+        </a>
       </li>
     {/each}
   </ol>

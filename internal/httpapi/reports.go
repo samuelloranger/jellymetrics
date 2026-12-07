@@ -20,6 +20,9 @@ type ReportsService interface {
 	Activity(ctx context.Context, query analytics.ActivityQuery) (analytics.ActivityPage, error)
 	Podium(ctx context.Context, rangeParam string) (analytics.Podium, error)
 	PeakHours(ctx context.Context, rangeParam string) (analytics.PeakHoursReport, error)
+	Genres(ctx context.Context, rangeParam string) (analytics.GenresReport, error)
+	Playback(ctx context.Context, rangeParam string) (analytics.PlaybackReport, error)
+	UserDetail(ctx context.Context, userID, rangeParam string) (analytics.UserDetail, error)
 	HistoryStatus(ctx context.Context) (analytics.HistoryStatus, error)
 	Catalog(ctx context.Context) (analytics.CatalogView, error)
 	Quality(ctx context.Context, cursor string) (analytics.QualityPage, error)
@@ -401,6 +404,9 @@ func (h *handlers) writeReportsError(w http.ResponseWriter, operation string, er
 	case errors.Is(err, analytics.ErrInvalidWindow):
 		writeError(w, http.StatusBadRequest, "invalid_window",
 			"The time window is not valid.", nil)
+	case errors.Is(err, analytics.ErrUserNotFound):
+		writeError(w, http.StatusNotFound, "user_not_found",
+			"The user was not found.", nil)
 	default:
 		h.deps.Logger.Error("read "+operation, "error", err.Error())
 		writeError(w, http.StatusInternalServerError, "internal_error",

@@ -18,6 +18,7 @@ describe('route table', () => {
       '/catalog',
       '/quality',
       '/settings',
+      '/users/:user_id',
       '/setup',
     ])
   })
@@ -53,6 +54,7 @@ describe('route table', () => {
     expect(routePath('quality')).toBe('/quality')
     expect(routePath('settings')).toBe('/settings')
     expect(routePath('setup')).toBe('/setup')
+    expect(routePath('user')).toBe('/users/:user_id')
   })
 })
 
@@ -84,5 +86,22 @@ describe('route matching', () => {
   it('never mistakes the setup route for a fallback', () => {
     expect(matchRoute('/setup').fallback).toBe(false)
     expect(matchRoute('/setup').route.id).toBe('setup')
+  })
+
+  it('matches the user detail route and exposes the encoded id as a param', () => {
+    const match = matchRoute('/users/abc123?range=30d')
+    expect(match.fallback).toBe(false)
+    expect(match.route.id).toBe('user')
+    expect(match.param).toBe('abc123')
+
+    expect(matchRoute('/users/abc123/').param).toBe('abc123')
+    expect(matchRoute('/users/a%20b').param).toBe('a b')
+  })
+
+  it('falls back to the overview for user paths without exactly one id segment', () => {
+    expect(matchRoute('/users').fallback).toBe(true)
+    expect(matchRoute('/users/').fallback).toBe(true)
+    expect(matchRoute('/users/abc/extra').fallback).toBe(true)
+    expect(matchRoute('/users/%').fallback).toBe(true)
   })
 })

@@ -29,6 +29,15 @@ type fakeReports struct {
 	peak    analytics.PeakHoursReport
 	peakErr error
 
+	genres    analytics.GenresReport
+	genresErr error
+
+	playback    analytics.PlaybackReport
+	playbackErr error
+
+	userDetail    analytics.UserDetail
+	userDetailErr error
+
 	catalog    analytics.CatalogView
 	catalogErr error
 
@@ -40,6 +49,7 @@ type fakeReports struct {
 
 	lastRange    string
 	lastActivity analytics.ActivityQuery
+	lastUserID   string
 }
 
 func (f *fakeReports) Overview(_ context.Context, rangeParam string) (analytics.Overview, error) {
@@ -60,6 +70,22 @@ func (f *fakeReports) Podium(_ context.Context, rangeParam string) (analytics.Po
 func (f *fakeReports) PeakHours(_ context.Context, rangeParam string) (analytics.PeakHoursReport, error) {
 	f.lastRange = rangeParam
 	return f.peak, f.peakErr
+}
+
+func (f *fakeReports) Genres(_ context.Context, rangeParam string) (analytics.GenresReport, error) {
+	f.lastRange = rangeParam
+	return f.genres, f.genresErr
+}
+
+func (f *fakeReports) Playback(_ context.Context, rangeParam string) (analytics.PlaybackReport, error) {
+	f.lastRange = rangeParam
+	return f.playback, f.playbackErr
+}
+
+func (f *fakeReports) UserDetail(_ context.Context, userID, rangeParam string) (analytics.UserDetail, error) {
+	f.lastUserID = userID
+	f.lastRange = rangeParam
+	return f.userDetail, f.userDetailErr
 }
 
 func (f *fakeReports) HistoryStatus(context.Context) (analytics.HistoryStatus, error) {
@@ -207,6 +233,7 @@ func TestOverviewRoute(t *testing.T) {
 func TestReportRoutes(t *testing.T) {
 	at := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	seconds := int64(60)
+	hour := 21
 	reports := &fakeReports{
 		podium: analytics.Podium{
 			Range: "30d",
@@ -224,6 +251,49 @@ func TestReportRoutes(t *testing.T) {
 			},
 			Peak:     &analytics.PeakCell{Weekday: 1, Hour: 21, Count: 2},
 			Coverage: analytics.Coverage{HistoryStatus: "partial"},
+		},
+		genres: analytics.GenresReport{
+			Range:      "30d",
+			Genres:     []analytics.GenrePlays{{Genre: "Drama", Plays: 4}, {Genre: "Comedy", Plays: 2}},
+			TotalPlays: 3,
+			Coverage:   analytics.Coverage{HistoryStatus: "observed_range", WatchTimeStatus: "tracked"},
+		},
+		playback: analytics.PlaybackReport{
+			Range: "30d",
+			Methods: []analytics.PlaybackMethod{
+				{Method: "DirectPlay", Sessions: 2, ObservedWatchSeconds: 120, SharePercent: 50},
+			},
+			Devices: []analytics.PlaybackDevice{
+				{DeviceName: "TV", ClientName: "Jellyfin", Sessions: 2, ObservedWatchSeconds: 120},
+			},
+			Users: []analytics.PlaybackUser{
+				{UserID: "u1", UserName: "Alice", TranscodedSeconds: 60, ObservedWatchSeconds: 120},
+			},
+			Coverage: analytics.Coverage{HistoryStatus: "observed_range", WatchTimeStatus: "tracked"},
+		},
+		userDetail: analytics.UserDetail{
+			Range:                "30d",
+			UserID:               "u1",
+			UserName:             "Alice",
+			Plays:                3,
+			ObservedWatchSeconds: 180,
+			ActiveDays:           2,
+			LastWatchedAt:        &at,
+			Series:               []analytics.SeriesPlays{{Name: "Show", Plays: 2}},
+			Genres:               []analytics.GenrePlays{{Genre: "Drama", Plays: 2}},
+			Devices: []analytics.PlaybackDevice{
+				{DeviceName: "TV", ClientName: "Jellyfin", Sessions: 1, ObservedWatchSeconds: 180},
+			},
+			PlayMethods: []analytics.PlaybackMethod{
+				{Method: "Transcode", Sessions: 1, ObservedWatchSeconds: 180, SharePercent: 100},
+			},
+			PeakHour: &hour,
+			RecentActivity: []analytics.ActivityRow{{
+				ID: "entry-2", Type: "playback_start", UserID: "u1", UserName: "Alice",
+				ItemID: "item-1", ItemName: "Movie", ItemType: "Movie",
+				OccurredAt: at, Source: analytics.SourceActivityLog,
+			}},
+			Coverage: analytics.Coverage{HistoryStatus: "observed_range", WatchTimeStatus: "tracked"},
 		},
 		catalog: analytics.CatalogView{
 			TotalItems:         4,
@@ -279,6 +349,66 @@ func TestReportRoutes(t *testing.T) {
 				peak := raw["peak"].(map[string]any)
 				if peak["weekday"] != float64(1) || peak["hour"] != float64(21) {
 					t.Fatalf("peak = %#v", peak)
+				}
+			},
+		},
+		{
+			name:     "genres",
+			path:     "/api/v1/genres?range=30d",
+			wantKeys: []string{"range", "genres", "total_plays", "coverage"},
+			check: func(t *testing.T, raw map[string]any) {
+				genres := raw["genres"].([]any)
+				first := genres[0].(map[string]any)
+				if first["genre"] != "Drama" || first["plays"] != float64(4) {
+					t.Fatalf("genre = %#v", first)
+				}
+				if raw["total_plays"] != float64(3) {
+					t.Fatalf("total plays = %#v", raw["total_plays"])
+				}
+			},
+		},
+		{
+			name:     "playback",
+			path:     "/api/v1/playback?range=30d",
+			wantKeys: []string{"range", "methods", "devices", "users", "coverage"},
+			check: func(t *testing.T, raw map[string]any) {
+				method := raw["methods"].([]any)[0].(map[string]any)
+				if method["method"] != "DirectPlay" || method["share_percent"] != float64(50) {
+					t.Fatalf("method = %#v", method)
+				}
+				device := raw["devices"].([]any)[0].(map[string]any)
+				if device["device_name"] != "TV" || device["client_name"] != "Jellyfin" {
+					t.Fatalf("device = %#v", device)
+				}
+				user := raw["users"].([]any)[0].(map[string]any)
+				if user["user_id"] != "u1" || user["transcoded_seconds"] != float64(60) {
+					t.Fatalf("user = %#v", user)
+				}
+			},
+		},
+		{
+			name: "user detail",
+			path: "/api/v1/users/u1?range=30d",
+			wantKeys: []string{
+				"range", "user", "metrics", "series", "genres", "devices",
+				"play_methods", "peak_hour", "recent_activity", "coverage",
+			},
+			check: func(t *testing.T, raw map[string]any) {
+				user := raw["user"].(map[string]any)
+				if user["user_id"] != "u1" || user["user_name"] != "Alice" {
+					t.Fatalf("user = %#v", user)
+				}
+				metrics := raw["metrics"].(map[string]any)
+				if metrics["plays"] != float64(3) || metrics["active_days"] != float64(2) ||
+					metrics["last_watched_at"] != "2026-12-06T12:00:00Z" {
+					t.Fatalf("metrics = %#v", metrics)
+				}
+				if raw["peak_hour"] != float64(21) {
+					t.Fatalf("peak hour = %#v", raw["peak_hour"])
+				}
+				method := raw["play_methods"].([]any)[0].(map[string]any)
+				if _, hasShare := method["share_percent"]; hasShare {
+					t.Fatalf("play_methods must not carry share_percent: %#v", method)
 				}
 			},
 		},
@@ -372,6 +502,13 @@ func TestReportErrors(t *testing.T) {
 			wantCode:   "invalid_window",
 		},
 		{
+			name:       "unknown user",
+			path:       "/api/v1/users/ghost",
+			configure:  func(f *fakeReports) { f.userDetailErr = analytics.ErrUserNotFound },
+			wantStatus: http.StatusNotFound,
+			wantCode:   "user_not_found",
+		},
+		{
 			name:       "internal error",
 			path:       "/api/v1/catalog",
 			configure:  func(f *fakeReports) { f.catalogErr = errors.New("database broke") },
@@ -405,6 +542,7 @@ func TestReportsNotConfigured(t *testing.T) {
 	ts := newTestServer(t)
 	for _, path := range []string{
 		"/api/v1/overview", "/api/v1/activity", "/api/v1/podium", "/api/v1/peak-hours",
+		"/api/v1/genres", "/api/v1/playback", "/api/v1/users/u1",
 		"/api/v1/catalog", "/api/v1/quality", "/api/v1/history/status",
 	} {
 		recorder := ts.do(t, httptest.NewRequest(http.MethodGet, path, nil))

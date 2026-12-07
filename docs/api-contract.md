@@ -137,6 +137,92 @@ type PeakHoursResponse = {
 
 Weekday is 1=Monday through 7=Sunday. Hour is 0-23.
 
+`GET /api/v1/genres?range=7d|30d|90d`
+
+```ts
+type GenreResponse = {
+  range: string;
+  genres: Array<{ genre: string; plays: number }>;
+  total_plays: number;
+  coverage: Coverage;
+};
+```
+
+Ranked by plays, descending then genre name. A title with several genres
+contributes a play to each, so the shares overlap and need a note in the UI.
+An empty `genre` array means no play in the range carried a genre.
+
+`GET /api/v1/playback?range=7d|30d|90d`
+
+```ts
+type PlaybackResponse = {
+  range: string;
+  methods: Array<{
+    method: "DirectPlay" | "DirectStream" | "Transcode" | "Unknown";
+    sessions: number;
+    observed_watch_seconds: number;
+    share_percent: number;
+  }>;
+  devices: Array<{
+    device_name: string;
+    client_name: string;
+    sessions: number;
+    observed_watch_seconds: number;
+  }>;
+  users: Array<{
+    user_id: string;
+    user_name: string;
+    transcoded_seconds: number;
+    observed_watch_seconds: number;
+  }>;
+  coverage: Coverage;
+};
+```
+
+Every number comes from observed samples, so the payload is empty when watch
+time is `not_tracked`. `share_percent` is the method's share of observed
+seconds, not of sessions. Devices rank by observed seconds, then name; an
+unreported device is `device_name: ""` and renders as "Unknown device". `users`
+lists every user with observed samples in the range, ranked by transcoded
+seconds.
+
+`GET /api/v1/users/{user_id}?range=7d|30d|90d`
+
+```ts
+type UserDetailResponse = {
+  range: string;
+  user: { user_id: string; user_name: string };
+  metrics: {
+    plays: number;
+    observed_watch_seconds: number;
+    active_days: number;
+    last_watched_at?: string;
+  };
+  series: Array<{ name: string; plays: number }>;
+  genres: Array<{ genre: string; plays: number }>;
+  devices: Array<{
+    device_name: string;
+    client_name: string;
+    sessions: number;
+    observed_watch_seconds: number;
+  }>;
+  play_methods: Array<{
+    method: "DirectPlay" | "DirectStream" | "Transcode" | "Unknown";
+    sessions: number;
+    observed_watch_seconds: number;
+  }>;
+  peak_hour: number | null;
+  recent_activity: ActivityEntry[];
+  coverage: Coverage;
+};
+```
+
+Unknown users return `404 user_not_found`. `series` groups plays by the parent
+show for episodes and by the item itself for movies, top 5 by plays.
+`active_days` counts distinct local days with a play. `peak_hour` is the local
+hour (0-23) with the most plays, `null` when the range has none. Lists are
+empty arrays, never `null`.
+
 ## Catalog
 
 `GET /api/v1/catalog`

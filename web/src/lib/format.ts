@@ -30,6 +30,28 @@ export function formatPercent(value: number | null | undefined): string {
   return `${rounded}%`
 }
 
+/** Share of a whole as a percentage, or null when there is nothing to divide by. */
+export function percentOf(part: number, whole: number): number | null {
+  if (!Number.isFinite(part) || !Number.isFinite(whole) || whole <= 0) return null
+  return (part / whole) * 100
+}
+
+/** Display label for a Jellyfin playback method. */
+export function methodLabel(method: string): string {
+  switch (method) {
+    case 'DirectPlay':
+      return 'Direct play'
+    case 'DirectStream':
+      return 'Direct stream'
+    case 'Transcode':
+      return 'Transcode'
+    case 'Unknown':
+      return 'Unknown method'
+    default:
+      return method
+  }
+}
+
 export function formatDateTime(iso: string | undefined | null): string {
   if (!iso) return '—'
   const date = new Date(iso)
@@ -44,6 +66,25 @@ export function formatDay(iso: string | undefined | null): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date)
 }
 
+/** Local clock only, e.g. "5:59 PM", for compact metric values. */
+export function formatClock(iso: string | undefined | null): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '—'
+  return new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(date)
+}
+
+/** Local day as "Today", "Yesterday", or a medium date, without the clock. */
+export function formatDayRelative(iso: string | undefined | null): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '—'
+  const days = Math.round((startOfLocalDay(new Date()) - startOfLocalDay(date)) / 86_400_000)
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  return formatDay(iso)
+}
+
 function startOfLocalDay(date: Date): number {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
 }
@@ -53,11 +94,7 @@ export function formatWhen(iso: string | undefined | null): string {
   if (!iso) return '—'
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return '—'
-  const days = Math.round((startOfLocalDay(new Date()) - startOfLocalDay(date)) / 86_400_000)
-  const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(date)
-  if (days === 0) return `Today, ${time}`
-  if (days === 1) return `Yesterday, ${time}`
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+  return `${formatDayRelative(iso)}, ${formatClock(iso)}`
 }
 
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const
