@@ -47,6 +47,18 @@ type ObservedSample struct {
 	Active          bool
 }
 
+// MediaItemStub is the little a live session knows about the item it plays.
+// The sampler records it so a play of an item the daily catalog sync has not
+// seen yet still has a name, a type and a parent show.
+type MediaItemStub struct {
+	ID         string
+	Name       string
+	Type       string
+	SeriesID   string
+	SeriesName string
+	SeenAt     time.Time
+}
+
 type HistoryImportState struct {
 	Status        string
 	Cursor        string
@@ -84,6 +96,9 @@ type Store interface {
 
 	ListActiveObservedSessions(ctx context.Context) ([]ObservedSession, error)
 	SaveObservedSample(ctx context.Context, sample ObservedSample) error
+	// EnsureMediaItem records what a live session is playing without touching a
+	// row the catalog already synced.
+	EnsureMediaItem(ctx context.Context, item MediaItemStub) error
 
 	GetHistoryImportState(ctx context.Context) (HistoryImportState, error)
 	SaveHistoryImportState(ctx context.Context, state HistoryImportState) error

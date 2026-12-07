@@ -156,6 +156,23 @@ func (s *Sampler) Sample(ctx context.Context) (Result, error) {
 		seen[key] = struct{}{}
 		res.Considered++
 
+		// First sighting of this session: record what is playing, so a play of
+		// an item the daily catalog sync has not reached still has a name and a
+		// show instead of rendering as "Unknown item". Naming is cosmetic, so a
+		// failure never costs the sample.
+		if _, known := prevByKey[key]; !known {
+			if err := s.Store.EnsureMediaItem(ctx, ports.MediaItemStub{
+				ID:         sess.NowPlayingItem.ID,
+				Name:       sess.NowPlayingItem.Name,
+				Type:       sess.NowPlayingItem.Type,
+				SeriesID:   sess.NowPlayingItem.SeriesID,
+				SeriesName: sess.NowPlayingItem.SeriesName,
+				SeenAt:     now,
+			}); err != nil {
+				s.logger().Warn("sampler: record media item", "item", sess.NowPlayingItem.ID, "error", err.Error())
+			}
+		}
+
 		position := *sess.PlayState.PositionTicks
 		credit := creditFor(prevByKey[key], now, position, sess, s.maxGap(), s.seekTolerance())
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/samuelloranger/jellymetrics/internal/ports"
 	"github.com/samuelloranger/jellymetrics/internal/quality"
 )
 
@@ -220,4 +221,47 @@ func nonNilStrings(values []string) []string {
 		return []string{}
 	}
 	return values
+}
+
+// EnsureMediaItem records the item a live session is playing so a play of an
+// item the daily catalog sync has not seen yet still renders its real name,
+// type and show. Existing rows are left untouched: the catalog owns them and
+// carries far more detail than one session snapshot.
+func (s *Store) EnsureMediaItem(ctx context.Context, item ports.MediaItemStub) error {
+	if item.ID == "" || item.Name == "" {
+		return nil
+	}
+	if item.SeenAt.IsZero() {
+		item.SeenAt = time.Now().UTC()
+	}
+	now := formatTime(item.SeenAt)
+	tx, err := s.write.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin media stub: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if item.SeriesID != "" && item.SeriesName != "" {
+		// The parent show usually arrives in the same session payload, so a
+		// stub series row lets the activity row print the show name before the
+		// next catalog sync fills in the rest.
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO media_items (id, type, name, first_seen_at, last_seen_at)
+			VALUES (?, 'Series', ?, ?, ?)
+			ON CONFLICT (id) DO NOTHING`,
+			item.SeriesID, item.SeriesName, now, now); err != nil {
+			return fmt.Errorf("store: insert series stub: %w", err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO media_items (id, type, name, series_id, first_seen_at, last_seen_at)
+		VALUES (?, ?, ?, NULLIF(?, ''), ?, ?)
+		ON CONFLICT (id) DO NOTHING`,
+		item.ID, item.Type, item.Name, item.SeriesID, now, now); err != nil {
+		return fmt.Errorf("store: insert media stub: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: commit media stub: %w", err)
+	}
+	return nil
 }

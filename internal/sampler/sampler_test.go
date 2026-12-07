@@ -21,6 +21,7 @@ type fakeStore struct {
 	mu       sync.Mutex
 	sessions map[string]ports.ObservedSession
 	saved    []ports.ObservedSample
+	items    []ports.MediaItemStub
 	failSave bool
 }
 
@@ -57,6 +58,13 @@ func (f *fakeStore) SaveObservedSample(_ context.Context, sample ports.ObservedS
 	row.ObservedSeconds = sample.ObservedSeconds
 	row.IsActive = sample.Active
 	f.sessions[sample.SessionKey] = row
+	return nil
+}
+
+func (f *fakeStore) EnsureMediaItem(_ context.Context, item ports.MediaItemStub) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.items = append(f.items, item)
 	return nil
 }
 
@@ -195,6 +203,13 @@ func TestConsecutiveAdvanceCreditsPlayback(t *testing.T) {
 
 	if got := store.totalSeconds(); got != 40 {
 		t.Fatalf("observed seconds = %d, want 40", got)
+	}
+	// The item is recorded on the first sighting only: three ticks, one stub.
+	store.mu.Lock()
+	stubs := append([]ports.MediaItemStub(nil), store.items...)
+	store.mu.Unlock()
+	if len(stubs) != 1 || stubs[0].ID != itemMovie || stubs[0].Name != "Test Movie" || stubs[0].Type != "Movie" {
+		t.Fatalf("media stubs = %#v, want one movie stub", stubs)
 	}
 	row := store.row(key)
 	if row.ObservedSeconds != 40 || row.LastPositionTicks != 40*jellyfin.TicksPerSecond || !row.IsActive {

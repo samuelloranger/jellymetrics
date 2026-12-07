@@ -225,9 +225,11 @@ type PlayerState struct {
 
 // Item is the subset of BaseItemDto JellyMetrics reads.
 type Item struct {
-	ID   string
-	Name string
-	Type string
+	ID         string
+	Name       string
+	Type       string
+	SeriesID   string
+	SeriesName string
 }
 
 // SessionUser identifies an additional user sharing a session. It has no
@@ -268,9 +270,11 @@ type sessionDTO struct {
 		PlayMethod    string `json:"PlayMethod"`
 	} `json:"PlayState"`
 	NowPlayingItem *struct {
-		ID   string `json:"Id"`
-		Name string `json:"Name"`
-		Type string `json:"Type"`
+		ID         string `json:"Id"`
+		Name       string `json:"Name"`
+		Type       string `json:"Type"`
+		SeriesID   string `json:"SeriesId"`
+		SeriesName string `json:"SeriesName"`
 	} `json:"NowPlayingItem"`
 	AdditionalUsers []struct {
 		UserID   string `json:"UserId"`
@@ -310,9 +314,11 @@ func (c *Client) Sessions(ctx context.Context) ([]Session, error) {
 		}
 		if dto.NowPlayingItem != nil {
 			s.NowPlayingItem = &Item{
-				ID:   dto.NowPlayingItem.ID,
-				Name: dto.NowPlayingItem.Name,
-				Type: dto.NowPlayingItem.Type,
+				ID:         dto.NowPlayingItem.ID,
+				Name:       dto.NowPlayingItem.Name,
+				Type:       dto.NowPlayingItem.Type,
+				SeriesID:   dto.NowPlayingItem.SeriesID,
+				SeriesName: dto.NowPlayingItem.SeriesName,
 			}
 		}
 		for _, au := range dto.AdditionalUsers {
