@@ -17,6 +17,12 @@
         return `playback ${verb}`
     }
   }
+  // Episodes show the series poster. Jellyfin's episode primary image is a
+  // frame from the episode, which reads as a random screenshot next to the
+  // show title. Series rows and movies keep their own primary image.
+  function posterID(item: ActivityEntry): string {
+    return item.item_type === 'Episode' && item.series_id ? item.series_id : item.item_id
+  }
 </script>
 
 {#if items.length === 0}
@@ -31,7 +37,7 @@
         >
           {item.item_name.slice(0, 1).toUpperCase()}
           <img
-            src={`/api/v1/images/item/${encodeURIComponent(item.item_id)}/primary?maxWidth=480`}
+            src={`/api/v1/images/item/${encodeURIComponent(posterID(item))}/primary?maxWidth=480`}
             alt=""
             loading="lazy"
             decoding="async"

@@ -44,7 +44,8 @@ Question: **how much watching happened, and who is driving it?**
 
 Question: **what played, when, and by whom?**
 
-- Chronological rows with cover art, item name, series name, then a meta line of
+- Chronological rows whose thumbnail is the show poster for episodes and the
+  title portrait for movies, item name, series name, then a meta line of
   `user · episode started` on the left and the local time right-aligned, so the
   verb never wraps away from its type. Duration appears only for observed live
   rows; live rows prefix the time with `live ·`.

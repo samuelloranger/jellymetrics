@@ -544,3 +544,50 @@ func mustUpsertUser(t *testing.T, s *Store, id, name string) {
 		t.Fatalf("UpsertUser: %v", err)
 	}
 }
+
+// TestActivityRowsCarrySeriesIDForEpisodes pins the poster rule: an episode row
+// names its parent show even when that series row is missing from the catalog,
+// and a movie row carries no series id at all.
+func TestActivityRowsCarrySeriesIDForEpisodes(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	base := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+
+	if _, err := s.UpsertCatalogItems(ctx, []CatalogItem{
+		{ID: "series-1", Type: "Series", Name: "Show A"},
+		{ID: "ep-1", Type: "Episode", Name: "Episode 1", SeriesID: "series-1"},
+		{ID: "ep-gone", Type: "Episode", Name: "Episode 2", SeriesID: "series-missing"},
+		{ID: "movie-1", Type: "Movie", Name: "Movie B"},
+	}, base); err != nil {
+		t.Fatalf("UpsertCatalogItems: %v", err)
+	}
+	if _, err := s.InsertActivityEntries(ctx, []ports.ActivityEntry{
+		{SourceKey: "e1", Type: "playback.start", UserID: "user-1", ItemID: "ep-1", OccurredAt: base},
+		{SourceKey: "e2", Type: "playback.start", UserID: "user-1", ItemID: "ep-gone", OccurredAt: base.Add(time.Minute)},
+		{SourceKey: "m1", Type: "playback.start", UserID: "user-1", ItemID: "movie-1", OccurredAt: base.Add(2 * time.Minute)},
+	}); err != nil {
+		t.Fatalf("InsertActivityEntries: %v", err)
+	}
+
+	rows, err := s.ActivityRowsInRange(ctx, base.Add(-time.Hour), base.Add(time.Hour))
+	if err != nil {
+		t.Fatalf("ActivityRowsInRange: %v", err)
+	}
+	want := map[string]string{
+		"ep-1":    "series-1",
+		"ep-gone": "series-missing",
+		"movie-1": "",
+	}
+	if len(rows) != len(want) {
+		t.Fatalf("rows = %#v", rows)
+	}
+	for _, row := range rows {
+		if row.SeriesID != want[row.ItemID] {
+			t.Fatalf("item %q series id = %q, want %q", row.ItemID, row.SeriesID, want[row.ItemID])
+		}
+		// The unsynced series has an id to fetch a poster with but no name.
+		if row.ItemID == "ep-gone" && row.SeriesName != "" {
+			t.Fatalf("ep-gone series name = %q, want empty", row.SeriesName)
+		}
+	}
+}

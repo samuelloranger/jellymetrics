@@ -187,7 +187,7 @@ func (s *Store) activityStartsForUser(ctx context.Context, userID string, limit 
 	rows, err := s.read.QueryContext(ctx, `
 		SELECT a.source_entry_key, COALESCE(a.user_id, ''), COALESCE(u.name, ''),
 		       COALESCE(a.item_id, ''), COALESCE(m.name, ''), COALESCE(m.type, ''),
-		       COALESCE(series.name, ''), a.occurred_at
+		       COALESCE(series.name, ''), COALESCE(m.series_id, ''), a.occurred_at
 		FROM activity_log_entries a
 		LEFT JOIN users u ON u.id = a.user_id
 		LEFT JOIN media_items m ON m.id = a.item_id
@@ -208,7 +208,7 @@ func (s *Store) activityStartsForUser(ctx context.Context, userID string, limit 
 			occurred string
 		)
 		if err := rows.Scan(&play.ID, &play.UserID, &play.UserName, &play.ItemID,
-			&play.ItemName, &play.ItemType, &play.SeriesName, &occurred); err != nil {
+			&play.ItemName, &play.ItemType, &play.SeriesName, &play.SeriesID, &occurred); err != nil {
 			return nil, fmt.Errorf("store: scan user activity start: %w", err)
 		}
 		if play.StartAt, err = parseTime(occurred); err != nil {
@@ -228,7 +228,7 @@ func (s *Store) livePlaysForUser(ctx context.Context, userID string, limit int) 
 	rows, err := s.read.QueryContext(ctx, `
 		SELECT s.session_key, s.user_id, COALESCE(u.name, ''), s.item_id,
 		       COALESCE(m.name, ''), COALESCE(m.type, ''), COALESCE(series.name, ''),
-		       s.started_at, COALESCE(o.seconds, 0)
+		       COALESCE(m.series_id, ''), s.started_at, COALESCE(o.seconds, 0)
 		FROM observed_sessions s
 		LEFT JOIN users u ON u.id = s.user_id
 		LEFT JOIN media_items m ON m.id = s.item_id
@@ -254,7 +254,7 @@ func (s *Store) livePlaysForUser(ctx context.Context, userID string, limit int) 
 			observed int64
 		)
 		if err := rows.Scan(&play.SessionKey, &play.UserID, &play.UserName, &play.ItemID,
-			&play.ItemName, &play.ItemType, &play.SeriesName, &started, &observed); err != nil {
+			&play.ItemName, &play.ItemType, &play.SeriesName, &play.SeriesID, &started, &observed); err != nil {
 			return nil, fmt.Errorf("store: scan user live play: %w", err)
 		}
 		if play.StartAt, err = parseTime(started); err != nil {

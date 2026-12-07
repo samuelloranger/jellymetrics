@@ -61,6 +61,10 @@ type Play struct {
 	// SeriesName is the parent show for episodes; empty for movies and for
 	// episodes whose series row is not in the catalog yet.
 	SeriesName string
+	// SeriesID is Jellyfin's parent show id for episodes. It is present even
+	// when the series row is missing from the catalog, so the client can fetch
+	// the show poster instead of the episode frame.
+	SeriesID   string
 	StartAt    time.Time
 	Source     string
 	SessionKey string
@@ -80,6 +84,7 @@ type ActivityRow struct {
 	ItemName        string
 	ItemType        string
 	SeriesName      string
+	SeriesID        string
 	OccurredAt      time.Time
 	DurationSeconds *int64
 	Source          string

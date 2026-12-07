@@ -47,6 +47,7 @@ export type ActivityEntry = {
   item_name: string
   item_type: string
   series_name: string
+  series_id: string
   occurred_at: string
   duration_seconds: number | null
   source: 'activity_log' | 'live'

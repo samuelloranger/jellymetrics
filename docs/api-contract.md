@@ -78,6 +78,7 @@ type ActivityEntry = {
   item_name: string;
   item_type: string;
   series_name: string;
+  series_id: string;
   occurred_at: string;
   duration_seconds: number | null;
   source: "activity_log" | "live";
@@ -90,7 +91,10 @@ type ActivityResponse = {
 };
 
 `series_name` is the parent show for an episode and an empty string for a movie
-or an episode whose series row is not in the synced catalog.
+or an episode whose series row is not in the synced catalog. `series_id` is
+Jellyfin's parent show id for an episode and empty for a movie; it is present
+even when `series_name` is empty, so the client can request the show poster
+instead of the episode's own still frame.
 ```
 
 Historical entries always return `duration_seconds: null`.

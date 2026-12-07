@@ -168,7 +168,8 @@ func testOverview() analytics.Overview {
 		},
 		RecentActivity: []analytics.ActivityRow{{
 			ID: "entry-1", Type: "playback_start", UserID: "u1", UserName: "Alice",
-			ItemID: "item-1", ItemName: "Movie", ItemType: "Movie",
+			ItemID: "item-1", ItemName: "Movie", ItemType: "Episode",
+			SeriesName: "Show A", SeriesID: "series-1",
 			OccurredAt: at, Source: analytics.SourceActivityLog,
 		}},
 		QualityOpenCount: 1,
@@ -209,7 +210,7 @@ func TestOverviewRoute(t *testing.T) {
 		t.Fatalf("podium = %#v", body.Podium)
 	}
 	if len(body.RecentActivity) != 1 || body.RecentActivity[0].OccurredAt != "2026-12-06T12:00:00Z" ||
-		body.RecentActivity[0].DurationSeconds != nil {
+		body.RecentActivity[0].DurationSeconds != nil || body.RecentActivity[0].SeriesID != "series-1" {
 		t.Fatalf("recent activity = %#v", body.RecentActivity)
 	}
 	if body.Quality.OpenCount != 1 {

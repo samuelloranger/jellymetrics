@@ -84,6 +84,7 @@ type activityEntryDTO struct {
 	ItemName        string `json:"item_name"`
 	ItemType        string `json:"item_type"`
 	SeriesName      string `json:"series_name"`
+	SeriesID        string `json:"series_id"`
 	OccurredAt      string `json:"occurred_at"`
 	DurationSeconds *int64 `json:"duration_seconds"`
 	Source          string `json:"source"`
@@ -463,6 +464,7 @@ func activityRowsToDTO(rows []analytics.ActivityRow) []activityEntryDTO {
 			ItemName:        fallback(row.ItemName, "Unknown item"),
 			ItemType:        fallback(row.ItemType, "Unknown"),
 			SeriesName:      row.SeriesName,
+			SeriesID:        row.SeriesID,
 			OccurredAt:      formatTimestamp(row.OccurredAt),
 			DurationSeconds: row.DurationSeconds,
 			Source:          row.Source,
