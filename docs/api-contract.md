@@ -131,6 +131,44 @@ play count.
 Every synced user is present, including hidden users and users with zero plays
 in the range (sorted after the playing users, 0 plays, 0 watched seconds).
 
+`GET /api/v1/live`
+
+```ts
+type LiveSession = {
+  session_key: string;
+  user_id: string;
+  user_name: string;
+  item_id: string;
+  item_name: string;
+  item_type: string;
+  series_id: string;
+  series_name: string;
+  season_number: number | null;
+  episode_number: number | null;
+  position_seconds: number;
+  runtime_seconds: number | null;
+  play_method: "DirectPlay" | "DirectStream" | "Transcode" | "Unknown";
+  device_name: string;
+  client_name: string;
+  paused: boolean;
+  started_at: string;
+  last_seen_at: string;
+  observed_seconds: number;
+};
+
+type LiveResponse = {
+  sessions: LiveSession[];
+  generated_at: string;
+};
+```
+
+Sessions are the ones the sampler still sees: `last_seen_at` no more than 60
+seconds old and not closed by the sampler. `position_seconds` is the last
+sampled position, never an estimate, and `runtime_seconds` is `null` when the
+catalog does not know the item's runtime. `series_id` follows the activity
+rule, so an episode can show the show poster. A media server outage yields an
+empty list rather than invented playback.
+
 `GET /api/v1/peak-hours?range=7d|30d|90d`
 
 ```ts

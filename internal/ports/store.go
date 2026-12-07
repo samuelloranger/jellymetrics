@@ -45,6 +45,9 @@ type ObservedSample struct {
 	DeviceName      string
 	ClientName      string
 	Active          bool
+	// Paused is the player's own pause state. A paused session is still open
+	// and keeps being sampled; only the live panel reads this flag.
+	Paused bool
 }
 
 // MediaItemStub is the little a live session knows about the item it plays.

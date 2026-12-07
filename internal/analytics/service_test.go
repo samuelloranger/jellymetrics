@@ -29,6 +29,9 @@ type fakeStore struct {
 	series        []SeriesPlays
 	userRecent    []ActivityRow
 
+	live       []LiveSession
+	liveCutoff time.Time
+
 	counts       CatalogCounts
 	qualityCount int
 	findings     []quality.Finding
@@ -37,6 +40,11 @@ type fakeStore struct {
 	lastFrom   time.Time
 	lastTo     time.Time
 	lastUserID string
+}
+
+func (f *fakeStore) LiveSessions(_ context.Context, staleBefore time.Time) ([]LiveSession, error) {
+	f.liveCutoff = staleBefore
+	return f.live, f.err
 }
 
 func (f *fakeStore) GetSettings(_ context.Context, keys ...string) (map[string]string, error) {

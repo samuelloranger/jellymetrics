@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/samuelloranger/jellymetrics/internal/analytics"
+	"github.com/samuelloranger/jellymetrics/internal/jellyfin"
 )
 
 type genreEntryDTO struct {
@@ -220,4 +221,76 @@ func playbackUsersToDTO(users []analytics.PlaybackUser) []playbackUserDTO {
 		})
 	}
 	return out
+}
+
+type liveSessionDTO struct {
+	SessionKey      string `json:"session_key"`
+	UserID          string `json:"user_id"`
+	UserName        string `json:"user_name"`
+	ItemID          string `json:"item_id"`
+	ItemName        string `json:"item_name"`
+	ItemType        string `json:"item_type"`
+	SeriesID        string `json:"series_id"`
+	SeriesName      string `json:"series_name"`
+	SeasonNumber    *int   `json:"season_number"`
+	EpisodeNumber   *int   `json:"episode_number"`
+	PositionSeconds int64  `json:"position_seconds"`
+	RuntimeSeconds  *int64 `json:"runtime_seconds"`
+	PlayMethod      string `json:"play_method"`
+	DeviceName      string `json:"device_name"`
+	ClientName      string `json:"client_name"`
+	Paused          bool   `json:"paused"`
+	StartedAt       string `json:"started_at"`
+	LastSeenAt      string `json:"last_seen_at"`
+	ObservedSeconds int64  `json:"observed_seconds"`
+}
+
+type liveResponse struct {
+	Sessions    []liveSessionDTO `json:"sessions"`
+	GeneratedAt string           `json:"generated_at"`
+}
+
+// live serves GET /api/v1/live: the sessions the sampler still sees.
+func (h *handlers) live(w http.ResponseWriter, r *http.Request) {
+	if h.deps.Reports == nil {
+		h.writeNotConfigured(w, "live")
+		return
+	}
+	view, err := h.deps.Reports.Live(r.Context())
+	if err != nil {
+		h.writeReportsError(w, "live", err)
+		return
+	}
+	sessions := make([]liveSessionDTO, 0, len(view.Sessions))
+	for _, session := range view.Sessions {
+		dto := liveSessionDTO{
+			SessionKey:      session.SessionKey,
+			UserID:          session.UserID,
+			UserName:        fallback(session.UserName, "Unknown user"),
+			ItemID:          session.ItemID,
+			ItemName:        fallback(session.ItemName, "Unknown item"),
+			ItemType:        fallback(session.ItemType, "Unknown"),
+			SeriesID:        session.SeriesID,
+			SeriesName:      session.SeriesName,
+			SeasonNumber:    session.SeasonNumber,
+			EpisodeNumber:   session.EpisodeNumber,
+			PositionSeconds: jellyfin.TicksToSeconds(session.PositionTicks),
+			PlayMethod:      session.PlayMethod,
+			DeviceName:      session.DeviceName,
+			ClientName:      session.ClientName,
+			Paused:          session.Paused,
+			StartedAt:       formatTimestamp(session.StartedAt),
+			LastSeenAt:      formatTimestamp(session.LastSampleAt),
+			ObservedSeconds: session.ObservedSeconds,
+		}
+		if session.RuntimeTicks > 0 {
+			runtime := jellyfin.TicksToSeconds(session.RuntimeTicks)
+			dto.RuntimeSeconds = &runtime
+		}
+		sessions = append(sessions, dto)
+	}
+	writeJSON(w, http.StatusOK, liveResponse{
+		Sessions:    sessions,
+		GeneratedAt: formatTimestamp(view.GeneratedAt),
+	})
 }

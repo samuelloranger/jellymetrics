@@ -65,6 +65,9 @@ Map these to daisyUI semantic tokens. Do not hard-code hex values in components.
 - Recent activity: the show poster for episodes (Jellyfin's episode image is a
   still frame), the item poster for movies, title, user, local time, duration
   only when observed.
+- Watching now: same row shape as recent activity, plus a thin amber progress
+  bar on `--rule` and the time left in the right column; a paused row reads
+  "Paused" instead of counting down.
 - Quality: reason, confidence, and evidence facts; never an automatic verdict.
 
 ## Brand assets

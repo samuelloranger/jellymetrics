@@ -175,8 +175,8 @@ func (s *Store) SaveObservedSample(ctx context.Context, sample ports.ObservedSam
 		INSERT INTO observed_sessions
 			(id, session_key, user_id, item_id, started_at, ended_at, observed_seconds,
 			 last_position_ticks, last_sample_at, max_position_ticks, play_method,
-			 device_name, client_name, is_active)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 device_name, client_name, is_active, is_paused)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (session_key) DO UPDATE SET
 			user_id = excluded.user_id,
 			item_id = excluded.item_id,
@@ -188,7 +188,8 @@ func (s *Store) SaveObservedSample(ctx context.Context, sample ports.ObservedSam
 			play_method = excluded.play_method,
 			device_name = excluded.device_name,
 			client_name = excluded.client_name,
-			is_active = excluded.is_active`,
+			is_active = excluded.is_active,
+			is_paused = excluded.is_paused`,
 		newID(),
 		sample.SessionKey,
 		sample.UserID,
@@ -203,6 +204,7 @@ func (s *Store) SaveObservedSample(ctx context.Context, sample ports.ObservedSam
 		nullString(sample.DeviceName),
 		nullString(sample.ClientName),
 		boolInt(sample.Active),
+		boolInt(sample.Paused),
 	)
 	if err != nil {
 		return fmt.Errorf("store: save observed sample %q: %w", sample.SessionKey, err)

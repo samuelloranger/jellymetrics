@@ -193,6 +193,7 @@ func (s *Sampler) Sample(ctx context.Context) (Result, error) {
 			// A paused player is still an open session; the credit rule (not the
 			// active flag) is what refuses to count paused time.
 			Active: sess.IsActive,
+			Paused: sess.PlayState.IsPaused,
 		}
 		if err := s.Store.SaveObservedSample(ctx, sample); err != nil {
 			return res, fmt.Errorf("sampler: save sample for %s: %w", key, err)

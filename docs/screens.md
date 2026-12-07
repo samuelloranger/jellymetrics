@@ -31,6 +31,10 @@ Question: **how much watching happened, and who is driving it?**
 - Range control: 7d / 30d / 90d.
 - Freshness stamp and coverage labels.
 - KPI strip: observed watch time, plays, active viewers.
+- Watching now: one row per session the sampler still sees (last sample within
+  60 s), with the show poster, title and show/episode code, user · device ·
+  direct play or transcode, a position bar, and time left. A paused session
+  says so. The panel is absent when nothing is playing, never an empty box.
 - Main data block: watching through the week, one amber series, local time.
 - Podium: rank by plays, observed watch time as secondary text.
 - Quality count with a read-only “Review” link.

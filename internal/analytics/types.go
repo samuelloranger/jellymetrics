@@ -244,6 +244,7 @@ type Store interface {
 	SessionStatsInRange(ctx context.Context, from, to time.Time, userID string) ([]SessionStat, error)
 	SeriesPlaysInRange(ctx context.Context, from, to time.Time, userID string) ([]SeriesPlays, error)
 	RecentActivityForUser(ctx context.Context, userID string, limit int) ([]ActivityRow, error)
+	LiveSessions(ctx context.Context, staleBefore time.Time) ([]LiveSession, error)
 	CatalogCounts(ctx context.Context) (CatalogCounts, error)
 	CountQualityFindings(ctx context.Context) (int, error)
 	QualityFindings(ctx context.Context) ([]quality.Finding, error)

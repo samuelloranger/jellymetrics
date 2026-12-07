@@ -9,7 +9,7 @@
     formatWatchTime,
     rangeLabel,
   } from '$lib/format'
-  import type { OverviewResponse, PeakHoursResponse, Range } from '$lib/types'
+  import type { LiveSession, OverviewResponse, PeakHoursResponse, Range } from '$lib/types'
   import MetricStrip from '$components/MetricStrip.svelte'
   import Panel from '$components/Panel.svelte'
   import PageState from '$components/PageState.svelte'
@@ -17,6 +17,7 @@
   import CoverageNote from '$components/CoverageNote.svelte'
   import PodiumList from '$components/PodiumList.svelte'
   import ActivityList from '$components/ActivityList.svelte'
+  import LiveList from '$components/LiveList.svelte'
   import PeakHeatmap from '$components/PeakHeatmap.svelte'
   import Icon from '$components/Icon.svelte'
   import { handleRouteClick } from '$lib/router'
@@ -25,6 +26,7 @@
   let status = $state<'loading' | 'ready' | 'error'>('loading')
   let data = $state<OverviewResponse | null>(null)
   let peak = $state<PeakHoursResponse | null>(null)
+  let live = $state<LiveSession[]>([])
   let failure = $state<unknown>(null)
   let requestId = 0
 
@@ -49,8 +51,32 @@
     }
   }
 
+  // Live sessions are a separate read: they change every sample tick, not with
+  // the range, and a failed read must never take the overview down. The panel
+  // simply shows nothing rather than an error it cannot explain.
+  async function loadLive(): Promise<void> {
+    try {
+      const next = await api.live()
+      live = next.sessions
+    } catch {
+      live = []
+    }
+  }
+
   onMount(() => {
     void load()
+    void loadLive()
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void loadLive()
+    }, 30_000)
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void loadLive()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
   })
 
   function changeRange(next: Range): void {
@@ -100,7 +126,10 @@
       type="button"
       class="inline-flex min-h-11 shrink-0 items-center rounded-full bg-base-content px-4 text-[13px] font-semibold text-base-100 disabled:opacity-60 md:min-h-9"
       disabled={status === 'loading'}
-      onclick={() => void load()}
+      onclick={() => {
+        void load()
+        void loadLive()
+      }}
     >
       {status === 'loading' ? 'Refreshing…' : 'Refresh'}
     </button>
@@ -155,6 +184,15 @@
 
     <div class="grid grid-cols-1 gap-[14px] lg:grid-cols-[minmax(0,1fr)_330px] lg:items-start">
       <div class="grid min-w-0 gap-[14px]">
+        {#if live.length > 0}
+          <Panel
+            title="Watching now"
+            description={`${live.length === 1 ? 'One session' : `${live.length} sessions`} from Jellyfin, sampled every 20 seconds`}
+          >
+            <LiveList sessions={live} />
+          </Panel>
+        {/if}
+
         <Panel title="Recent activity" description="Latest plays across the server">
           {#snippet actions()}
             <a

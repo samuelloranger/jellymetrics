@@ -92,6 +92,9 @@ Playback start/stop rows are kept separate; never infer duration by pairing them
 - `device_name TEXT`
 - `client_name TEXT`
 - `is_active INTEGER NOT NULL DEFAULT 1`
+- `is_paused INTEGER NOT NULL DEFAULT 0` — the player's own pause state, so the
+  live panel can say "paused" instead of claiming someone is watching. A paused
+  session stays open and keeps being sampled; only its credit stops.
 
 Indexes: `(user_id, started_at)`, `(item_id, started_at)`, `(is_active)`.
 

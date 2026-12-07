@@ -38,6 +38,9 @@ type fakeReports struct {
 	userDetail    analytics.UserDetail
 	userDetailErr error
 
+	live    analytics.LiveReport
+	liveErr error
+
 	catalog    analytics.CatalogView
 	catalogErr error
 
@@ -86,6 +89,10 @@ func (f *fakeReports) UserDetail(_ context.Context, userID, rangeParam string) (
 	f.lastUserID = userID
 	f.lastRange = rangeParam
 	return f.userDetail, f.userDetailErr
+}
+
+func (f *fakeReports) Live(context.Context) (analytics.LiveReport, error) {
+	return f.live, f.liveErr
 }
 
 func (f *fakeReports) HistoryStatus(context.Context) (analytics.HistoryStatus, error) {
@@ -235,6 +242,7 @@ func TestReportRoutes(t *testing.T) {
 	at := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	seconds := int64(60)
 	hour := 21
+	season, episode := 3, 2
 	reports := &fakeReports{
 		podium: analytics.Podium{
 			Range: "30d",
@@ -295,6 +303,17 @@ func TestReportRoutes(t *testing.T) {
 				OccurredAt: at, Source: analytics.SourceActivityLog,
 			}},
 			Coverage: analytics.Coverage{HistoryStatus: "observed_range", WatchTimeStatus: "tracked"},
+		},
+		live: analytics.LiveReport{
+			GeneratedAt: at,
+			Sessions: []analytics.LiveSession{{
+				SessionKey: "session-1", UserID: "u1", UserName: "Alice",
+				ItemID: "ep-1", ItemName: "Episode 1", ItemType: "Episode",
+				SeriesID: "series-1", SeriesName: "Show A", SeasonNumber: &season, EpisodeNumber: &episode,
+				PositionTicks: 600 * jellyfin.TicksPerSecond, RuntimeTicks: 1500 * jellyfin.TicksPerSecond,
+				PlayMethod: "Transcode", DeviceName: "TV", ClientName: "Jellyfin",
+				Paused: true, StartedAt: at, LastSampleAt: at.Add(time.Minute), ObservedSeconds: 600,
+			}},
 		},
 		catalog: analytics.CatalogView{
 			TotalItems:         4,
@@ -410,6 +429,22 @@ func TestReportRoutes(t *testing.T) {
 				method := raw["play_methods"].([]any)[0].(map[string]any)
 				if _, hasShare := method["share_percent"]; hasShare {
 					t.Fatalf("play_methods must not carry share_percent: %#v", method)
+				}
+			},
+		},
+		{
+			name:     "live",
+			path:     "/api/v1/live",
+			wantKeys: []string{"sessions", "generated_at"},
+			check: func(t *testing.T, raw map[string]any) {
+				sessions := raw["sessions"].([]any)
+				session := sessions[0].(map[string]any)
+				if session["item_name"] != "Episode 1" || session["paused"] != true ||
+					session["position_seconds"] != float64(600) || session["runtime_seconds"] != float64(1500) {
+					t.Fatalf("session = %#v", session)
+				}
+				if session["play_method"] != "Transcode" || session["series_id"] != "series-1" {
+					t.Fatalf("session = %#v", session)
 				}
 			},
 		},

@@ -32,6 +32,9 @@
 - Activity-log rows provide play timing and counts, not duration.
 - Imported history contributes to play counts only.
 - `/Sessions` samples every 20 seconds provide observed watch time from the tracking start date.
+- The live panel lists a session only while its last sample is under a minute
+  old and the sampler has not closed it; a paused player stays listed and reads
+  "paused" rather than counting down.
 - The first sighting of a live session records the item's name, type and
   parent show, so a play of something added after the last catalog sync still
   renders with its real title instead of "Unknown item". A row the catalog

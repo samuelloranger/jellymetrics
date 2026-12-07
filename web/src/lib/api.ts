@@ -4,6 +4,7 @@ import type {
   CatalogResponse,
   GenreResponse,
   HistoryStatus,
+  LiveResponse,
   OverviewResponse,
   PeakHoursResponse,
   PlaybackResponse,
@@ -102,6 +103,7 @@ export const api = {
   peakHours: (range: Range) => request<PeakHoursResponse>(`${API_ROOT}/peak-hours${query({ range })}`),
   genres: (range: Range) => request<GenreResponse>(`${API_ROOT}/genres${query({ range })}`),
   playback: (range: Range) => request<PlaybackResponse>(`${API_ROOT}/playback${query({ range })}`),
+  live: () => request<LiveResponse>(`${API_ROOT}/live`),
   userDetail: (userId: string, range: Range) =>
     request<UserDetailResponse>(`${API_ROOT}/users/${encodeURIComponent(userId)}${query({ range })}`),
   catalog: () => request<CatalogResponse>(`${API_ROOT}/catalog`),

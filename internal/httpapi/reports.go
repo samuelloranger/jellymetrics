@@ -23,6 +23,7 @@ type ReportsService interface {
 	Genres(ctx context.Context, rangeParam string) (analytics.GenresReport, error)
 	Playback(ctx context.Context, rangeParam string) (analytics.PlaybackReport, error)
 	UserDetail(ctx context.Context, userID, rangeParam string) (analytics.UserDetail, error)
+	Live(ctx context.Context) (analytics.LiveReport, error)
 	HistoryStatus(ctx context.Context) (analytics.HistoryStatus, error)
 	Catalog(ctx context.Context) (analytics.CatalogView, error)
 	Quality(ctx context.Context, cursor string) (analytics.QualityPage, error)

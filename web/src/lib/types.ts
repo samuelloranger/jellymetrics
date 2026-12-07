@@ -225,6 +225,33 @@ export type JobRun = {
 
 export type SyncStatus = { current?: JobRun; last?: JobRun }
 
+export type LiveSession = {
+  session_key: string
+  user_id: string
+  user_name: string
+  item_id: string
+  item_name: string
+  item_type: string
+  series_id: string
+  series_name: string
+  season_number: number | null
+  episode_number: number | null
+  position_seconds: number
+  runtime_seconds: number | null
+  play_method: 'DirectPlay' | 'DirectStream' | 'Transcode' | 'Unknown'
+  device_name: string
+  client_name: string
+  paused: boolean
+  started_at: string
+  last_seen_at: string
+  observed_seconds: number
+}
+
+export type LiveResponse = {
+  sessions: LiveSession[]
+  generated_at: string
+}
+
 export type ApiErrorBody = {
   error: {
     code: string
