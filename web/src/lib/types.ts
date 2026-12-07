@@ -173,6 +173,7 @@ export type QualityFinding = {
   item_name: string
   item_type: string
   series_name: string
+  series_id: string
   reason: string
   confidence: 'low' | 'medium' | 'high'
   score: number
@@ -186,8 +187,15 @@ export type QualityFinding = {
   poster_url?: string
 }
 
+export type QualityExclusion = {
+  kind: 'item' | 'series'
+  target_id: string
+  label: string
+}
+
 export type QualityResponse = {
   items: QualityFinding[]
+  exclusions: QualityExclusion[]
   next_cursor: string | null
 }
 

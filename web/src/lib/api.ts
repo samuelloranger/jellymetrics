@@ -9,6 +9,7 @@ import type {
   PeakHoursResponse,
   PlaybackResponse,
   PodiumResponse,
+  QualityExclusion,
   QualityResponse,
   Range,
   SettingsResponse,
@@ -108,6 +109,16 @@ export const api = {
     request<UserDetailResponse>(`${API_ROOT}/users/${encodeURIComponent(userId)}${query({ range })}`),
   catalog: () => request<CatalogResponse>(`${API_ROOT}/catalog`),
   quality: (cursor?: string) => request<QualityResponse>(`${API_ROOT}/quality${query({ cursor })}`),
+  excludeQuality: (itemId: string) =>
+    request<QualityExclusion>(`${API_ROOT}/quality/exclusions`, {
+      method: 'POST',
+      body: JSON.stringify({ item_id: itemId }),
+    }),
+  restoreQualityExclusion: (kind: QualityExclusion['kind'], targetId: string) =>
+    request<void>(
+      `${API_ROOT}/quality/exclusions/${encodeURIComponent(kind)}/${encodeURIComponent(targetId)}`,
+      { method: 'DELETE' },
+    ),
   historyStatus: () => request<HistoryStatus>(`${API_ROOT}/history/status`),
   settings: () => request<SettingsResponse>(`${API_ROOT}/settings`),
   sync: () => request<SyncResponse>(`${API_ROOT}/sync`, { method: 'POST' }),

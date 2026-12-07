@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -9,6 +10,10 @@ import (
 	"github.com/samuelloranger/jellymetrics/internal/ports"
 	"github.com/samuelloranger/jellymetrics/internal/quality"
 )
+
+// ErrInvalidExclusionKind is returned for an exclusion kind the contract does
+// not define.
+var ErrInvalidExclusionKind = errors.New("invalid quality exclusion kind")
 
 // Service composes the persistent reads into the API's range-scoped views.
 type Service struct {
@@ -320,7 +325,11 @@ func (s *Service) Quality(ctx context.Context, cursor string) (QualityPage, erro
 	if err != nil {
 		return QualityPage{}, fmt.Errorf("analytics: quality findings: %w", err)
 	}
-	page := QualityPage{Items: []quality.Finding{}}
+	exclusions, err := s.store.QualityExclusions(ctx)
+	if err != nil {
+		return QualityPage{}, fmt.Errorf("analytics: quality exclusions: %w", err)
+	}
+	page := QualityPage{Items: []quality.Finding{}, Exclusions: exclusions}
 	if offset >= len(findings) {
 		return page, nil
 	}
@@ -356,4 +365,25 @@ func (s *Service) HistoryStatus(ctx context.Context) (HistoryStatus, error) {
 		LastError:         info.state.LastError,
 		Gaps:              gaps,
 	}, nil
+}
+
+// ExcludeQualityItem hides a title from the review shortlist. An episode is
+// ignored with its whole show; a movie ignores itself.
+func (s *Service) ExcludeQualityItem(ctx context.Context, itemID string) (QualityExclusion, error) {
+	exclusion, err := s.store.ExcludeQualityItem(ctx, itemID)
+	if err != nil {
+		return QualityExclusion{}, fmt.Errorf("analytics: exclude quality item: %w", err)
+	}
+	return exclusion, nil
+}
+
+// RemoveQualityExclusion puts an ignored title back on the shortlist.
+func (s *Service) RemoveQualityExclusion(ctx context.Context, kind, targetID string) error {
+	if !IsQualityExclusionKind(kind) {
+		return ErrInvalidExclusionKind
+	}
+	if err := s.store.RemoveQualityExclusion(ctx, kind, targetID); err != nil {
+		return fmt.Errorf("analytics: remove quality exclusion: %w", err)
+	}
+	return nil
 }

@@ -132,6 +132,23 @@ Indexes: `(user_id, started_at)`, `(item_id, started_at)`, `(is_active)`.
 
 Index: `(score DESC, updated_at)`.
 
+### `quality_exclusions`
+
+- `kind TEXT NOT NULL` — `item` or `series` (CHECK constraint)
+- `target_id TEXT NOT NULL`
+- `label TEXT NOT NULL` — the title as it read when ignored, so the row stays
+  readable if the catalog changes
+- `created_at TEXT NOT NULL`
+
+Primary key `(kind, target_id)`, index on `created_at`.
+
+The shortlist and its open count filter out a finding when its item is excluded,
+or when the finding's item belongs to an excluded series. Exclusions are never
+written into `quality_findings`: the findings stay, a restore shows them again,
+and a rule change recomputes them as before. Excluding an episode stores a
+`series` row for its show, because the finding is about the source; excluding a
+movie stores an `item` row.
+
 ### `job_runs`
 
 - `id TEXT PRIMARY KEY`

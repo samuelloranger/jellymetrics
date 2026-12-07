@@ -205,9 +205,28 @@ type CatalogView struct {
 	LastSyncedAt       *time.Time
 }
 
+// Quality exclusion kinds: one title, or a whole show.
+const (
+	QualityExclusionItem   = "item"
+	QualityExclusionSeries = "series"
+)
+
+// IsQualityExclusionKind reports whether kind is one the store accepts.
+func IsQualityExclusionKind(kind string) bool {
+	return kind == QualityExclusionItem || kind == QualityExclusionSeries
+}
+
+// QualityExclusion is one title the household decided never to review.
+type QualityExclusion struct {
+	Kind     string
+	TargetID string
+	Label    string
+}
+
 // QualityPage is the /quality payload.
 type QualityPage struct {
 	Items      []quality.Finding
+	Exclusions []QualityExclusion
 	NextCursor string
 }
 
@@ -248,4 +267,7 @@ type Store interface {
 	CatalogCounts(ctx context.Context) (CatalogCounts, error)
 	CountQualityFindings(ctx context.Context) (int, error)
 	QualityFindings(ctx context.Context) ([]quality.Finding, error)
+	QualityExclusions(ctx context.Context) ([]QualityExclusion, error)
+	ExcludeQualityItem(ctx context.Context, itemID string) (QualityExclusion, error)
+	RemoveQualityExclusion(ctx context.Context, kind, targetID string) error
 }

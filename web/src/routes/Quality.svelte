@@ -3,26 +3,35 @@
   import { api } from '$lib/api'
   import { describeError } from '$lib/errors'
   import { formatCount } from '$lib/format'
-  import type { QualityFinding } from '$lib/types'
+  import { dropExcluded } from '$lib/quality'
+  import type { QualityExclusion, QualityFinding } from '$lib/types'
   import Panel from '$components/Panel.svelte'
   import PageState from '$components/PageState.svelte'
 
   let status = $state<'loading' | 'ready' | 'error'>('loading')
   let items = $state<QualityFinding[]>([])
+  let exclusions = $state<QualityExclusion[]>([])
   let cursor = $state<string | null>(null)
   let failure = $state<unknown>(null)
+  let actionFailure = $state<unknown>(null)
   let loadingMore = $state(false)
+  let busy = $state<string | null>(null)
 
-  async function load(): Promise<void> {
-    status = 'loading'
+  async function load(quiet = false): Promise<void> {
+    if (!quiet) status = 'loading'
     try {
       const page = await api.quality()
       items = page.items
+      exclusions = page.exclusions
       cursor = page.next_cursor
       status = 'ready'
     } catch (error) {
-      failure = error
-      status = 'error'
+      if (quiet) {
+        actionFailure = error
+      } else {
+        failure = error
+        status = 'error'
+      }
     }
   }
 
@@ -32,6 +41,7 @@
     try {
       const page = await api.quality(cursor)
       items = [...items, ...page.items]
+      exclusions = page.exclusions
       cursor = page.next_cursor
     } catch (error) {
       failure = error
@@ -45,6 +55,50 @@
   })
 
   const errorCopy = $derived(describeError(failure))
+
+  function ignoreLabel(finding: QualityFinding): string {
+    return finding.item_type === 'Episode' && finding.series_name ? 'Ignore show' : 'Ignore'
+  }
+
+  // Excluding is a read-time filter: the findings stay in the database. The
+  // loaded page can drop the rows it already holds, which keeps the reader's
+  // place in a long list instead of jumping back to the top.
+  async function ignore(finding: QualityFinding): Promise<void> {
+    if (busy) return
+    busy = `ignore:${finding.item_id}`
+    actionFailure = null
+    try {
+      const exclusion = await api.excludeQuality(finding.item_id)
+      exclusions = [
+        exclusion,
+        ...exclusions.filter((row) => !(row.kind === exclusion.kind && row.target_id === exclusion.target_id)),
+      ]
+      items = dropExcluded(items, exclusion)
+    } catch (error) {
+      actionFailure = error
+    } finally {
+      busy = null
+    }
+  }
+
+  async function restore(exclusion: QualityExclusion): Promise<void> {
+    if (busy) return
+    busy = `restore:${exclusion.kind}:${exclusion.target_id}`
+    actionFailure = null
+    try {
+      await api.restoreQualityExclusion(exclusion.kind, exclusion.target_id)
+      exclusions = exclusions.filter(
+        (row) => !(row.kind === exclusion.kind && row.target_id === exclusion.target_id),
+      )
+      // The restored findings are not on the page anymore, so re-read quietly
+      // rather than guessing which rows come back.
+      await load(true)
+    } catch (error) {
+      actionFailure = error
+    } finally {
+      busy = null
+    }
+  }
 
   function facts(finding: QualityFinding): string[] {
     const rows: string[] = []
@@ -74,14 +128,24 @@
   <div class="space-y-[14px]">
     <p class="rounded-2xl bg-surface px-4 py-3 text-[12px] leading-relaxed text-muted">
       Findings are explainable review candidates, not verdicts. Missing metadata is reported as unknown.
-      Width decides resolution problems: letterboxed 1920×960 is not defective.
+      Width decides resolution problems: letterboxed 1920×960 is not defective. Ignoring a show keeps it out of
+      this list without deleting anything.
     </p>
+
+    {#if actionFailure}
+      {@const copy = describeError(actionFailure)}
+      <p role="alert" class="rounded-2xl bg-surface px-4 py-3 text-[12px] text-ink">
+        {copy.title}. {copy.body}
+      </p>
+    {/if}
 
     {#if items.length === 0}
       <PageState
         kind="empty"
         title="No quality findings"
-        body="Nothing currently matches the review rules. That is an honest shortlist, not a statement that every file is perfect."
+        body={exclusions.length > 0
+          ? 'Every finding left belongs to a title you ignored. Restore one below to review it again.'
+          : 'Nothing currently matches the review rules. That is an honest shortlist, not a statement that every file is perfect.'}
       />
     {:else}
       <Panel
@@ -131,9 +195,20 @@
                 {:else}
                   <p class="mt-1 text-[11px] text-faint">No technical facts available for this item.</p>
                 {/if}
-                <p class="mt-1 text-[11px] text-faint">
-                  {finding.item_type} · score <span class="tabular">{finding.score}</span>
-                </p>
+                <div class="mt-1 flex items-center justify-between gap-3">
+                  <p class="text-[11px] text-faint">
+                    {finding.item_type} · score <span class="tabular">{finding.score}</span>
+                  </p>
+                  <button
+                    type="button"
+                    class="min-h-11 shrink-0 rounded-full border border-rule px-3 text-[11px] font-medium text-muted hover:border-faint hover:text-ink disabled:opacity-50"
+                    disabled={busy !== null}
+                    aria-label={`Ignore ${finding.series_name || finding.item_name} in the quality review`}
+                    onclick={() => void ignore(finding)}
+                  >
+                    {busy === `ignore:${finding.item_id}` ? 'Ignoring…' : ignoreLabel(finding)}
+                  </button>
+                </div>
               </div>
             </li>
           {/each}
@@ -151,6 +226,32 @@
             </button>
           </div>
         {/if}
+      </Panel>
+    {/if}
+
+    {#if exclusions.length > 0}
+      <Panel
+        title={`${formatCount(exclusions.length)} ignored`}
+        description="Hidden from the shortlist, nothing deleted. Restoring puts the findings back."
+      >
+        <ul class="divide-y divide-rule">
+          {#each exclusions as exclusion (exclusion.kind + ':' + exclusion.target_id)}
+            <li class="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+              <div class="min-w-0">
+                <p class="truncate text-[14px] text-ink">{exclusion.label}</p>
+                <p class="text-[11px] text-faint">{exclusion.kind === 'series' ? 'Whole show' : 'Movie'}</p>
+              </div>
+              <button
+                type="button"
+                class="min-h-11 shrink-0 rounded-full border border-rule px-4 text-[12px] font-medium text-muted hover:border-faint hover:text-ink disabled:opacity-50"
+                disabled={busy !== null}
+                onclick={() => void restore(exclusion)}
+              >
+                {busy === `restore:${exclusion.kind}:${exclusion.target_id}` ? 'Restoring…' : 'Restore'}
+              </button>
+            </li>
+          {/each}
+        </ul>
       </Panel>
     {/if}
   </div>

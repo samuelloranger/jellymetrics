@@ -297,6 +297,7 @@ type QualityFinding = {
   item_name: string;
   item_type: string;
   series_name: string;
+  series_id: string;
   reason: string;
   confidence: "low" | "medium" | "high";
   score: number;
@@ -310,14 +311,45 @@ type QualityFinding = {
   poster_url?: string;
 };
 
+type QualityExclusion = {
+  kind: "item" | "series";
+  target_id: string;
+  label: string;
+};
+
 type QualityResponse = {
   items: QualityFinding[];
+  exclusions: QualityExclusion[];
   next_cursor: string | null;
 };
 ```
 
-`series_name` follows the activity rule: the parent show for an episode, empty
-for a movie.
+`series_name` / `series_id` follow the activity rule: the parent show for an
+episode, empty for a movie. `exclusions` lists every ignored title, newest
+first, so the page can offer a restore without a second request.
+
+Excluding is a read-time filter, applied to both the list and the open-finding
+count: the findings themselves stay in the database, and a restore brings them
+back unchanged.
+
+`POST /api/v1/quality/exclusions` — body `{ "item_id": "<id>" }`, answered
+`201` with the stored `QualityExclusion`:
+
+```ts
+{ kind: "series", target_id: "<series id>", label: "Show name" }
+```
+
+An episode is excluded with its whole show, so later episodes are covered and
+the response reports the `series` exclusion that was stored; a movie is
+excluded as an `item`. Excluding the same title twice is a no-op (`201` again,
+no duplicate). An unknown item answers `404 item_not_found`; a blank `item_id`
+answers `400 invalid_item_id`; a body that is not a JSON object answers
+`400 invalid_json` or `400 unsupported_media_type`.
+
+`DELETE /api/v1/quality/exclusions/{kind}/{target_id}` — restores the title,
+answering `204` with no body. `kind` not being `item` or `series` answers
+`400 invalid_exclusion_kind`; restoring an exclusion that is already gone still
+answers `204`.
 
 ## History, settings, and sync
 

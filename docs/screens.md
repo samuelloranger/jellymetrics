@@ -107,7 +107,13 @@ Question: **which files are worth reviewing?**
 - Each row: poster, item name, reason, confidence, score, and evidence facts.
 - Confidence and facts are visible; no automatic verdict or destructive action.
 - Filter by confidence if useful; no Sonarr/Radarr writes.
-- Empty state says the library is clean for the current rule version.
+- Per-row ignore: an episode reads "Ignore show" and hides the whole show, a
+  movie reads "Ignore" and hides itself. Nothing is deleted; the confirmation
+  is the row leaving the list.
+- Ignored titles panel below the list: label, "Whole show" or "Movie", and a
+  Restore button. The panel is absent when nothing is ignored.
+- Empty state says the library is clean for the current rule version, or that
+  only ignored titles remain.
 
 ## Settings `/settings`
 

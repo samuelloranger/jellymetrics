@@ -32,6 +32,11 @@ type fakeStore struct {
 	live       []LiveSession
 	liveCutoff time.Time
 
+	exclusions  []QualityExclusion
+	excluded    *QualityExclusion
+	removedKind string
+	removedID   string
+
 	counts       CatalogCounts
 	qualityCount int
 	findings     []quality.Finding
@@ -40,6 +45,25 @@ type fakeStore struct {
 	lastFrom   time.Time
 	lastTo     time.Time
 	lastUserID string
+}
+
+func (f *fakeStore) QualityExclusions(context.Context) ([]QualityExclusion, error) {
+	return f.exclusions, f.err
+}
+
+func (f *fakeStore) ExcludeQualityItem(_ context.Context, itemID string) (QualityExclusion, error) {
+	if f.err != nil {
+		return QualityExclusion{}, f.err
+	}
+	if f.excluded == nil {
+		return QualityExclusion{}, ports.ErrNotFound
+	}
+	return *f.excluded, nil
+}
+
+func (f *fakeStore) RemoveQualityExclusion(_ context.Context, kind, targetID string) error {
+	f.removedKind, f.removedID = kind, targetID
+	return f.err
 }
 
 func (f *fakeStore) LiveSessions(_ context.Context, staleBefore time.Time) ([]LiveSession, error) {

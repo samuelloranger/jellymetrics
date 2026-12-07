@@ -42,3 +42,12 @@ content, or efficient encodes.
 - Replace prior findings for an item when its media facts change.
 - Catalog metadata coverage reports unknown resolution and bitrate separately;
   unknown values never become quality findings.
+
+## Exclusions
+
+A title the household ignored is filtered out when the shortlist is read, never
+removed from the finding set. The unit is the show for an episode (its source is
+the same across the season, and future episodes are covered automatically) and
+the item for a movie. Restoring an exclusion returns the same findings, so
+ignoring can be used freely as a "not worth reviewing" marker rather than a
+destructive decision.

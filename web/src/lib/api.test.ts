@@ -126,3 +126,30 @@ describe('api setup flow', () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/v1/overview?range=30d')
   })
 })
+
+describe('api quality exclusions', () => {
+  it('posts the item id and returns the exclusion the server actually stored', async () => {
+    const fetchMock = stubFetch(
+      jsonResponse({ kind: 'series', target_id: 'series-1', label: 'Show A' }, 201),
+    )
+
+    const exclusion = await api.excludeQuality('ep-1')
+
+    expect(exclusion).toEqual({ kind: 'series', target_id: 'series-1', label: 'Show A' })
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('/api/v1/quality/exclusions')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe(JSON.stringify({ item_id: 'ep-1' }))
+    expect(new Headers(init.headers).get('Content-Type')).toBe('application/json')
+  })
+
+  it('deletes by kind and target id, and accepts an empty 204 body', async () => {
+    const fetchMock = stubFetch(new Response(null, { status: 204 }))
+
+    await expect(api.restoreQualityExclusion('series', 'series-1')).resolves.toBeUndefined()
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('/api/v1/quality/exclusions/series/series-1')
+    expect(init.method).toBe('DELETE')
+  })
+})

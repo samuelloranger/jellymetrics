@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/samuelloranger/jellymetrics/internal/analytics"
@@ -27,6 +28,8 @@ type ReportsService interface {
 	HistoryStatus(ctx context.Context) (analytics.HistoryStatus, error)
 	Catalog(ctx context.Context) (analytics.CatalogView, error)
 	Quality(ctx context.Context, cursor string) (analytics.QualityPage, error)
+	ExcludeQualityItem(ctx context.Context, itemID string) (analytics.QualityExclusion, error)
+	RemoveQualityExclusion(ctx context.Context, kind, targetID string) error
 }
 
 // SyncService starts and reads catalog sync through the shared job runner.
@@ -162,6 +165,7 @@ type qualityFindingDTO struct {
 	ItemName   string        `json:"item_name"`
 	ItemType   string        `json:"item_type"`
 	SeriesName string        `json:"series_name"`
+	SeriesID   string        `json:"series_id"`
 	Reason     string        `json:"reason"`
 	Confidence string        `json:"confidence"`
 	Score      int           `json:"score"`
@@ -169,9 +173,24 @@ type qualityFindingDTO struct {
 	PosterURL  *string       `json:"poster_url,omitempty"`
 }
 
+type qualityExclusionDTO struct {
+	Kind     string `json:"kind"`
+	TargetID string `json:"target_id"`
+	Label    string `json:"label"`
+}
+
 type qualityResponse struct {
-	Items      []qualityFindingDTO `json:"items"`
-	NextCursor *string             `json:"next_cursor"`
+	Items      []qualityFindingDTO   `json:"items"`
+	Exclusions []qualityExclusionDTO `json:"exclusions"`
+	NextCursor *string               `json:"next_cursor"`
+}
+
+// maxQualityBodyBytes bounds the exclusion payload: one id, so a couple of
+// hundred bytes. 4 KiB leaves room without accepting a library dump.
+const maxQualityBodyBytes = 4 << 10
+
+type excludeQualityRequest struct {
+	ItemID string `json:"item_id"`
 }
 
 type historyGapDTO struct {
@@ -342,6 +361,14 @@ func (h *handlers) quality(w http.ResponseWriter, r *http.Request) {
 		h.writeReportsError(w, "quality", err)
 		return
 	}
+	exclusions := make([]qualityExclusionDTO, 0, len(page.Exclusions))
+	for _, exclusion := range page.Exclusions {
+		exclusions = append(exclusions, qualityExclusionDTO{
+			Kind:     exclusion.Kind,
+			TargetID: exclusion.TargetID,
+			Label:    exclusion.Label,
+		})
+	}
 	items := make([]qualityFindingDTO, 0, len(page.Items))
 	for _, finding := range page.Items {
 		items = append(items, qualityFindingDTO{
@@ -350,6 +377,7 @@ func (h *handlers) quality(w http.ResponseWriter, r *http.Request) {
 			ItemName:   fallback(finding.ItemName, "Unknown item"),
 			ItemType:   fallback(finding.ItemType, "Unknown"),
 			SeriesName: finding.SeriesName,
+			SeriesID:   finding.SeriesID,
 			Reason:     finding.Reason,
 			Confidence: finding.Confidence,
 			Score:      finding.Score,
@@ -359,8 +387,62 @@ func (h *handlers) quality(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, qualityResponse{
 		Items:      items,
+		Exclusions: exclusions,
 		NextCursor: stringPtr(page.NextCursor),
 	})
+}
+
+// excludeQuality hides one title from the review shortlist. Picking an episode
+// ignores its show, which is what the household means by "stop reviewing this";
+// the response says which exclusion was actually stored.
+func (h *handlers) excludeQuality(w http.ResponseWriter, r *http.Request) {
+	if h.deps.Reports == nil {
+		h.writeNotConfigured(w, "exclude_quality")
+		return
+	}
+	var request excludeQualityRequest
+	if err := decodeJSONBody(w, r, &request, maxQualityBodyBytes); err != nil {
+		code := "invalid_json"
+		message := "The request body must be a single JSON object."
+		if errors.Is(err, errUnsupportedMediaType) {
+			code = "unsupported_media_type"
+			message = "The request body must use Content-Type: application/json."
+		}
+		writeError(w, http.StatusBadRequest, code, message, nil)
+		return
+	}
+	itemID := strings.TrimSpace(request.ItemID)
+	if itemID == "" {
+		writeError(w, http.StatusBadRequest, "invalid_item_id",
+			"The item_id field is required.", map[string]string{"item_id": "required"})
+		return
+	}
+	exclusion, err := h.deps.Reports.ExcludeQualityItem(r.Context(), itemID)
+	if err != nil {
+		h.writeReportsError(w, "exclude_quality", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, qualityExclusionDTO{
+		Kind:     exclusion.Kind,
+		TargetID: exclusion.TargetID,
+		Label:    exclusion.Label,
+	})
+}
+
+// restoreQualityExclusion puts an ignored title back on the shortlist. It is
+// idempotent: restoring something already restored still answers 204.
+func (h *handlers) restoreQualityExclusion(w http.ResponseWriter, r *http.Request) {
+	if h.deps.Reports == nil {
+		h.writeNotConfigured(w, "restore_quality_exclusion")
+		return
+	}
+	kind := r.PathValue("kind")
+	targetID := r.PathValue("target_id")
+	if err := h.deps.Reports.RemoveQualityExclusion(r.Context(), kind, targetID); err != nil {
+		h.writeReportsError(w, "restore_quality_exclusion", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *handlers) historyStatus(w http.ResponseWriter, r *http.Request) {
@@ -409,6 +491,12 @@ func (h *handlers) writeReportsError(w http.ResponseWriter, operation string, er
 	case errors.Is(err, analytics.ErrUserNotFound):
 		writeError(w, http.StatusNotFound, "user_not_found",
 			"The user was not found.", nil)
+	case errors.Is(err, analytics.ErrInvalidExclusionKind):
+		writeError(w, http.StatusBadRequest, "invalid_exclusion_kind",
+			"The exclusion kind must be item or series.", nil)
+	case errors.Is(err, ports.ErrNotFound):
+		writeError(w, http.StatusNotFound, "item_not_found",
+			"The item was not found in the catalog.", nil)
 	default:
 		h.deps.Logger.Error("read "+operation, "error", err.Error())
 		writeError(w, http.StatusInternalServerError, "internal_error",

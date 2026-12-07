@@ -372,7 +372,15 @@ func (s *Store) CatalogCounts(ctx context.Context) (analytics.CatalogCounts, err
 // CountQualityFindings returns the size of the read-only quality shortlist.
 func (s *Store) CountQualityFindings(ctx context.Context) (int, error) {
 	var count int
-	if err := s.read.QueryRowContext(ctx, `SELECT COUNT(*) FROM quality_findings`).Scan(&count); err != nil {
+	if err := s.read.QueryRowContext(ctx, `
+		SELECT COUNT(*)
+		FROM quality_findings f
+		LEFT JOIN media_items m ON m.id = f.item_id
+		WHERE NOT EXISTS (
+			SELECT 1 FROM quality_exclusions e
+			WHERE (e.kind = 'item' AND e.target_id = f.item_id)
+			   OR (e.kind = 'series' AND e.target_id = m.series_id)
+		)`).Scan(&count); err != nil {
 		return 0, fmt.Errorf("store: count quality findings: %w", err)
 	}
 	return count, nil
@@ -383,11 +391,16 @@ func (s *Store) CountQualityFindings(ctx context.Context) (int, error) {
 func (s *Store) QualityFindings(ctx context.Context) ([]quality.Finding, error) {
 	rows, err := s.read.QueryContext(ctx, `
 		SELECT f.id, f.item_id, COALESCE(m.name, ''), COALESCE(m.type, ''),
-		       COALESCE(series.name, ''),
+		       COALESCE(series.name, ''), COALESCE(m.series_id, ''),
 		       f.rule_id, f.rule_version, f.confidence, f.score, f.reason, f.facts_json
 		FROM quality_findings f
 		LEFT JOIN media_items m ON m.id = f.item_id
-		LEFT JOIN media_items series ON series.id = m.series_id`)
+		LEFT JOIN media_items series ON series.id = m.series_id
+		WHERE NOT EXISTS (
+			SELECT 1 FROM quality_exclusions e
+			WHERE (e.kind = 'item' AND e.target_id = f.item_id)
+			   OR (e.kind = 'series' AND e.target_id = m.series_id)
+		)`)
 	if err != nil {
 		return nil, fmt.Errorf("store: list quality findings: %w", err)
 	}
@@ -400,7 +413,7 @@ func (s *Store) QualityFindings(ctx context.Context) ([]quality.Finding, error) 
 			factsRaw string
 		)
 		if err := rows.Scan(&finding.ID, &finding.ItemID, &finding.ItemName, &finding.ItemType,
-			&finding.SeriesName, &finding.RuleID, &finding.RuleVersion, &finding.Confidence,
+			&finding.SeriesName, &finding.SeriesID, &finding.RuleID, &finding.RuleVersion, &finding.Confidence,
 			&finding.Score, &finding.Reason, &factsRaw); err != nil {
 			return nil, fmt.Errorf("store: scan quality finding: %w", err)
 		}

@@ -57,7 +57,10 @@ type Finding struct {
 	ItemName string
 	ItemType string
 	// SeriesName is the parent show for episodes; empty for movies.
-	SeriesName  string
+	SeriesName string
+	// SeriesID is that show's catalog id, so a client can tell which rows an
+	// ignored show would cover.
+	SeriesID    string
 	RuleID      string
 	RuleVersion string
 	Confidence  string

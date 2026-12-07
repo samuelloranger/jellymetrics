@@ -47,6 +47,13 @@ type fakeReports struct {
 	quality    analytics.QualityPage
 	qualityErr error
 
+	exclusion    analytics.QualityExclusion
+	excludeErr   error
+	restoreErr   error
+	excludedItem string
+	restoredKind string
+	restoredID   string
+
 	history    analytics.HistoryStatus
 	historyErr error
 
@@ -106,6 +113,16 @@ func (f *fakeReports) Catalog(context.Context) (analytics.CatalogView, error) {
 func (f *fakeReports) Quality(_ context.Context, cursor string) (analytics.QualityPage, error) {
 	f.lastActivity.Cursor = cursor
 	return f.quality, f.qualityErr
+}
+
+func (f *fakeReports) ExcludeQualityItem(_ context.Context, itemID string) (analytics.QualityExclusion, error) {
+	f.excludedItem = itemID
+	return f.exclusion, f.excludeErr
+}
+
+func (f *fakeReports) RemoveQualityExclusion(_ context.Context, kind, targetID string) error {
+	f.restoredKind, f.restoredID = kind, targetID
+	return f.restoreErr
 }
 
 type fakeSync struct {
@@ -324,6 +341,9 @@ func TestReportRoutes(t *testing.T) {
 			LastSyncedAt:       &at,
 		},
 		quality: analytics.QualityPage{
+			Exclusions: []analytics.QualityExclusion{
+				{Kind: analytics.QualityExclusionSeries, TargetID: "series-1", Label: "Show A"},
+			},
 			Items: []quality.Finding{{
 				ID: "item-1:sd-width:v1", ItemID: "item-1", ItemName: "DVD", ItemType: "Movie",
 				RuleID: "sd-width", RuleVersion: "v1", Confidence: "high", Score: 90,
@@ -462,8 +482,13 @@ func TestReportRoutes(t *testing.T) {
 		{
 			name:     "quality",
 			path:     "/api/v1/quality",
-			wantKeys: []string{"items", "next_cursor"},
+			wantKeys: []string{"items", "exclusions", "next_cursor"},
 			check: func(t *testing.T, raw map[string]any) {
+				exclusion := raw["exclusions"].([]any)[0].(map[string]any)
+				if exclusion["kind"] != "series" || exclusion["target_id"] != "series-1" ||
+					exclusion["label"] != "Show A" {
+					t.Fatalf("exclusion = %#v", exclusion)
+				}
 				item := raw["items"].([]any)[0].(map[string]any)
 				if item["item_id"] != "item-1" || item["poster_url"] == nil {
 					t.Fatalf("item = %#v", item)
@@ -571,6 +596,116 @@ func TestReportErrors(t *testing.T) {
 				t.Fatal("internal error detail appeared in the response")
 			}
 		})
+	}
+}
+
+// TestExcludeQualityItem posts a title the household no longer wants reviewed:
+// an episode resolves to its show server-side, so the response states what was
+// actually stored rather than echoing the request.
+func TestExcludeQualityItem(t *testing.T) {
+	reports := &fakeReports{exclusion: analytics.QualityExclusion{
+		Kind: analytics.QualityExclusionSeries, TargetID: "series-1", Label: "Show A",
+	}}
+	ts := newTestServer(t, func(deps *Deps) { deps.Reports = reports })
+
+	body := strings.NewReader(`{"item_id":"ep-1"}`)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/quality/exclusions", body)
+	request.Header.Set("Content-Type", "application/json")
+	recorder := ts.do(t, request)
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body)
+	}
+	if reports.excludedItem != "ep-1" {
+		t.Fatalf("excluded item = %q", reports.excludedItem)
+	}
+	var exclusion qualityExclusionDTO
+	decodeBody(t, recorder, &exclusion)
+	if exclusion.Kind != analytics.QualityExclusionSeries || exclusion.TargetID != "series-1" ||
+		exclusion.Label != "Show A" {
+		t.Fatalf("exclusion = %#v", exclusion)
+	}
+}
+
+func TestExcludeQualityItemRejectsBadRequests(t *testing.T) {
+	tests := []struct {
+		name       string
+		body       string
+		configure  func(*fakeReports)
+		wantStatus int
+		wantCode   string
+	}{
+		{
+			name:       "missing item id",
+			body:       `{"item_id":"   "}`,
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "invalid_item_id",
+		},
+		{
+			name:       "item not in catalog",
+			body:       `{"item_id":"gone"}`,
+			configure:  func(f *fakeReports) { f.excludeErr = ports.ErrNotFound },
+			wantStatus: http.StatusNotFound,
+			wantCode:   "item_not_found",
+		},
+		{
+			name:       "store failure stays internal",
+			body:       `{"item_id":"item-1"}`,
+			configure:  func(f *fakeReports) { f.excludeErr = errors.New("database broke") },
+			wantStatus: http.StatusInternalServerError,
+			wantCode:   "internal_error",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			reports := &fakeReports{excludeErr: nil}
+			if tc.configure != nil {
+				tc.configure(reports)
+			}
+			ts := newTestServer(t, func(deps *Deps) { deps.Reports = reports })
+			request := httptest.NewRequest(http.MethodPost, "/api/v1/quality/exclusions", strings.NewReader(tc.body))
+			request.Header.Set("Content-Type", "application/json")
+			recorder := ts.do(t, request)
+			if recorder.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d, body %s", recorder.Code, tc.wantStatus, recorder.Body)
+			}
+			var apiErr apiError
+			decodeBody(t, recorder, &apiErr)
+			if apiErr.Error.Code != tc.wantCode {
+				t.Fatalf("code = %q, want %q", apiErr.Error.Code, tc.wantCode)
+			}
+			if strings.Contains(recorder.Body.String(), "database broke") {
+				t.Fatal("internal error detail appeared in the response")
+			}
+		})
+	}
+}
+
+func TestRestoreQualityExclusion(t *testing.T) {
+	reports := &fakeReports{}
+	ts := newTestServer(t, func(deps *Deps) { deps.Reports = reports })
+
+	recorder := ts.do(t, httptest.NewRequest(http.MethodDelete, "/api/v1/quality/exclusions/series/series-1", nil))
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body)
+	}
+	if reports.restoredKind != analytics.QualityExclusionSeries || reports.restoredID != "series-1" {
+		t.Fatalf("restored = %q %q", reports.restoredKind, reports.restoredID)
+	}
+}
+
+func TestRestoreQualityExclusionRejectsUnknownKind(t *testing.T) {
+	reports := &fakeReports{restoreErr: analytics.ErrInvalidExclusionKind}
+	ts := newTestServer(t, func(deps *Deps) { deps.Reports = reports })
+
+	recorder := ts.do(t, httptest.NewRequest(http.MethodDelete, "/api/v1/quality/exclusions/collection/x", nil))
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body)
+	}
+	var apiErr apiError
+	decodeBody(t, recorder, &apiErr)
+	if apiErr.Error.Code != "invalid_exclusion_kind" {
+		t.Fatalf("code = %q", apiErr.Error.Code)
 	}
 }
 
