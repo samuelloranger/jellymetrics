@@ -110,8 +110,9 @@ Question: **which files are worth reviewing?**
 - Per-row ignore: an episode reads "Ignore show" and hides the whole show, a
   movie reads "Ignore" and hides itself. Nothing is deleted; the confirmation
   is the row leaving the list.
-- Ignored titles panel below the list: label, "Whole show" or "Movie", and a
-  Restore button. The panel is absent when nothing is ignored.
+- Ignored titles panel above the list (so a restore is reachable without paging
+  to the end): label, "Whole show" or "Movie", and a Restore button. The panel
+  is absent when nothing is ignored.
 - Empty state says the library is clean for the current rule version, or that
   only ignored titles remain.
 

@@ -69,6 +69,9 @@ Map these to daisyUI semantic tokens. Do not hard-code hex values in components.
   bar on `--rule` and the time left in the right column; a paused row reads
   "Paused" instead of counting down.
 - Quality: reason, confidence, and evidence facts; never an automatic verdict.
+  Ignore sits as a small outlined pill at the end of the row's fact line ("Ignore
+  show" for episodes, "Ignore" for movies), and ignored titles live in a second
+  panel with a Restore button, so the shortlist itself stays about files.
 
 ## Brand assets
 

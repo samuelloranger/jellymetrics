@@ -139,12 +139,38 @@
       </p>
     {/if}
 
+    {#if exclusions.length > 0}
+      <Panel
+        title={`${formatCount(exclusions.length)} ${exclusions.length === 1 ? 'ignored title' : 'ignored titles'}`}
+        description="Hidden from the shortlist, nothing deleted. Restoring puts the findings back."
+      >
+        <ul class="divide-y divide-rule">
+          {#each exclusions as exclusion (exclusion.kind + ':' + exclusion.target_id)}
+            <li class="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+              <div class="min-w-0">
+                <p class="truncate text-[14px] text-ink">{exclusion.label}</p>
+                <p class="text-[11px] text-faint">{exclusion.kind === 'series' ? 'Whole show' : 'Movie'}</p>
+              </div>
+              <button
+                type="button"
+                class="min-h-11 shrink-0 rounded-full border border-rule px-4 text-[12px] font-medium text-muted hover:border-faint hover:text-ink disabled:opacity-50"
+                disabled={busy !== null}
+                onclick={() => void restore(exclusion)}
+              >
+                {busy === `restore:${exclusion.kind}:${exclusion.target_id}` ? 'Restoring…' : 'Restore'}
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </Panel>
+    {/if}
+
     {#if items.length === 0}
       <PageState
         kind="empty"
         title="No quality findings"
         body={exclusions.length > 0
-          ? 'Every finding left belongs to a title you ignored. Restore one below to review it again.'
+          ? 'Every finding left belongs to a title you ignored. Restore it in the ignored panel to review it again.'
           : 'Nothing currently matches the review rules. That is an honest shortlist, not a statement that every file is perfect.'}
       />
     {:else}
@@ -229,30 +255,5 @@
       </Panel>
     {/if}
 
-    {#if exclusions.length > 0}
-      <Panel
-        title={`${formatCount(exclusions.length)} ignored`}
-        description="Hidden from the shortlist, nothing deleted. Restoring puts the findings back."
-      >
-        <ul class="divide-y divide-rule">
-          {#each exclusions as exclusion (exclusion.kind + ':' + exclusion.target_id)}
-            <li class="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
-              <div class="min-w-0">
-                <p class="truncate text-[14px] text-ink">{exclusion.label}</p>
-                <p class="text-[11px] text-faint">{exclusion.kind === 'series' ? 'Whole show' : 'Movie'}</p>
-              </div>
-              <button
-                type="button"
-                class="min-h-11 shrink-0 rounded-full border border-rule px-4 text-[12px] font-medium text-muted hover:border-faint hover:text-ink disabled:opacity-50"
-                disabled={busy !== null}
-                onclick={() => void restore(exclusion)}
-              >
-                {busy === `restore:${exclusion.kind}:${exclusion.target_id}` ? 'Restoring…' : 'Restore'}
-              </button>
-            </li>
-          {/each}
-        </ul>
-      </Panel>
-    {/if}
   </div>
 {/if}

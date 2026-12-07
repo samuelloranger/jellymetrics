@@ -4,10 +4,11 @@ A calm, mobile-first Jellyfin analytics app for one private server.
 
 ## Product scope
 
-- Overview, Activity, Insights, Catalog, read-only Quality, Settings.
+- Overview, Activity, Insights, Catalog, Quality review with per-title exclusions,
+  Settings.
 - Historical play import from the Jellyfin activity log.
 - Live observed watch time from conservative `/Sessions` sampling.
-- Watch podium ranked by play count, with observed watch time as context.
+- Watch podium ranked by observed watch time, with plays as the tie-break.
 - Peak hours based on playback starts in the configured timezone.
 - Full PWA with private-data-safe caching.
 - LAN/VPN-only access with no app login after one-time setup.
