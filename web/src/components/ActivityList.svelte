@@ -49,10 +49,10 @@
           {#if item.series_name}
             <p class="truncate text-[12px] text-muted">{item.series_name}</p>
           {/if}
-          <p class="mt-1 truncate text-[11px] text-faint">{watchPhrase(item)}</p>
+          <p class="mt-1 text-[11px] text-faint">{watchPhrase(item)}</p>
         </div>
 
-        <div class="shrink-0 text-right tabular">
+        <div class="text-right tabular">
           <p class="text-[12px] leading-[20px] text-muted">
             {#if durationLabel(item) !== null}
               {durationLabel(item)}
