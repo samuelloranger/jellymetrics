@@ -71,7 +71,7 @@ type OverviewResponse = {
 ```ts
 type ActivityEntry = {
   id: string;
-  type: "playback_start" | "playback_stop";
+  type: "playback_start";
   user_id: string;
   user_name: string;
   item_id: string;
@@ -82,6 +82,10 @@ type ActivityEntry = {
   occurred_at: string;
   duration_seconds: number | null;
   source: "activity_log" | "live";
+  status: "in_progress" | "ended" | "unknown";
+  ended_at: string | null;
+  runtime_seconds: number | null;
+  furthest_position_seconds: number | null;
 };
 
 type ActivityResponse = {
@@ -101,7 +105,16 @@ instead of the episode's own still frame.
 for the item (Jellyfin no longer has it), so a deleted title never reads as an
 app failure.
 
-Historical entries always return `duration_seconds: null`.
+One entry per watch, never a start/stop pair: stop rows stay in the raw
+activity log but are not surfaced. When a live observed session matches the
+activity-log start (same user and item within two minutes), its credited
+seconds attach as `duration_seconds` on that start's row — observed sampler
+evidence, never a duration inferred by pairing start/stop rows — alongside
+`status`, `ended_at`, the catalog `runtime_seconds`, and the session's
+`furthest_position_seconds`. A session the sampler still sees reads
+`in_progress`; a closed session reads `ended`. A play with no observed session
+(historical import) reads `status: "unknown"` and always returns
+`duration_seconds: null`, `ended_at: null`, and null runtime/position.
 
 ## Insights
 

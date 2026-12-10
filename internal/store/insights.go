@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"sort"
 	"strings"
@@ -153,13 +154,13 @@ func (s *Store) SeriesPlaysInRange(ctx context.Context, from, to time.Time, user
 	return head(out, analytics.SeriesPlaysLimit), nil
 }
 
-// RecentActivityForUser mirrors RecentActivity for one user: newest merged
-// playback starts, live sessions deduplicated against the activity log.
+// RecentActivityForUser mirrors RecentActivity for one user: newest watches,
+// one row per play, live sessions merged onto their activity-log start.
 func (s *Store) RecentActivityForUser(ctx context.Context, userID string, limit int) ([]analytics.ActivityRow, error) {
 	if limit <= 0 {
 		limit = analytics.UserDetailRecentLimit
 	}
-	// Read a wider slice than the page so deduplication cannot empty it.
+	// Read a wider slice than the page so matching cannot empty it.
 	fetch := limit * 4
 	activityStarts, err := s.activityStartsForUser(ctx, userID, fetch)
 	if err != nil {
@@ -169,15 +170,8 @@ func (s *Store) RecentActivityForUser(ctx context.Context, userID string, limit 
 	if err != nil {
 		return nil, err
 	}
-	kept := dedupeLivePlays(activityStarts, live)
 
-	rows := make([]analytics.ActivityRow, 0, len(activityStarts)+len(kept))
-	for _, play := range activityStarts {
-		rows = append(rows, playToActivityRow(play))
-	}
-	for _, play := range kept {
-		rows = append(rows, playToActivityRow(play))
-	}
+	rows := mergeWatchRows(activityStarts, live)
 	sortRowsDesc(rows)
 	return head(rows, limit), nil
 }
@@ -228,7 +222,8 @@ func (s *Store) livePlaysForUser(ctx context.Context, userID string, limit int) 
 	rows, err := s.read.QueryContext(ctx, `
 		SELECT s.session_key, s.user_id, COALESCE(u.name, ''), s.item_id,
 		       COALESCE(m.name, ''), COALESCE(m.type, ''), COALESCE(series.name, ''),
-		       COALESCE(m.series_id, ''), s.started_at, COALESCE(o.seconds, 0)
+		       COALESCE(m.series_id, ''), s.started_at, COALESCE(o.seconds, 0),
+		       s.ended_at, s.is_active, s.max_position_ticks, COALESCE(m.runtime_ticks, 0)
 		FROM observed_sessions s
 		LEFT JOIN users u ON u.id = s.user_id
 		LEFT JOIN media_items m ON m.id = s.item_id
@@ -252,9 +247,12 @@ func (s *Store) livePlaysForUser(ctx context.Context, userID string, limit int) 
 			play     analytics.Play
 			started  string
 			observed int64
+			ended    sql.NullString
+			active   int
 		)
 		if err := rows.Scan(&play.SessionKey, &play.UserID, &play.UserName, &play.ItemID,
-			&play.ItemName, &play.ItemType, &play.SeriesName, &play.SeriesID, &started, &observed); err != nil {
+			&play.ItemName, &play.ItemType, &play.SeriesName, &play.SeriesID, &started, &observed,
+			&ended, &active, &play.MaxPositionTicks, &play.RuntimeTicks); err != nil {
 			return nil, fmt.Errorf("store: scan user live play: %w", err)
 		}
 		if play.StartAt, err = parseTime(started); err != nil {
@@ -263,6 +261,10 @@ func (s *Store) livePlaysForUser(ctx context.Context, userID string, limit int) 
 		play.ID = "live:" + play.SessionKey
 		play.Source = analytics.SourceLive
 		play.ObservedSeconds = &observed
+		play.Active = active != 0
+		if play.EndedAt, err = timePtr(ended); err != nil {
+			return nil, err
+		}
 		plays = append(plays, play)
 	}
 	if err := rows.Err(); err != nil {

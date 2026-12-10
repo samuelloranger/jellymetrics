@@ -80,18 +80,22 @@ type podiumEntryDTO struct {
 }
 
 type activityEntryDTO struct {
-	ID              string `json:"id"`
-	Type            string `json:"type"`
-	UserID          string `json:"user_id"`
-	UserName        string `json:"user_name"`
-	ItemID          string `json:"item_id"`
-	ItemName        string `json:"item_name"`
-	ItemType        string `json:"item_type"`
-	SeriesName      string `json:"series_name"`
-	SeriesID        string `json:"series_id"`
-	OccurredAt      string `json:"occurred_at"`
-	DurationSeconds *int64 `json:"duration_seconds"`
-	Source          string `json:"source"`
+	ID                      string  `json:"id"`
+	Type                    string  `json:"type"`
+	UserID                  string  `json:"user_id"`
+	UserName                string  `json:"user_name"`
+	ItemID                  string  `json:"item_id"`
+	ItemName                string  `json:"item_name"`
+	ItemType                string  `json:"item_type"`
+	SeriesName              string  `json:"series_name"`
+	SeriesID                string  `json:"series_id"`
+	OccurredAt              string  `json:"occurred_at"`
+	DurationSeconds         *int64  `json:"duration_seconds"`
+	Source                  string  `json:"source"`
+	Status                  string  `json:"status"`
+	EndedAt                 *string `json:"ended_at"`
+	RuntimeSeconds          *int64  `json:"runtime_seconds"`
+	FurthestPositionSeconds *int64  `json:"furthest_position_seconds"`
 }
 
 type overviewResponse struct {
@@ -545,18 +549,22 @@ func activityRowsToDTO(rows []analytics.ActivityRow) []activityEntryDTO {
 	out := make([]activityEntryDTO, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, activityEntryDTO{
-			ID:              row.ID,
-			Type:            row.Type,
-			UserID:          row.UserID,
-			UserName:        fallback(row.UserName, "Unknown user"),
-			ItemID:          row.ItemID,
-			ItemName:        fallback(row.ItemName, "Removed from library"),
-			ItemType:        fallback(row.ItemType, "Unknown"),
-			SeriesName:      row.SeriesName,
-			SeriesID:        row.SeriesID,
-			OccurredAt:      formatTimestamp(row.OccurredAt),
-			DurationSeconds: row.DurationSeconds,
-			Source:          row.Source,
+			ID:                      row.ID,
+			Type:                    row.Type,
+			UserID:                  row.UserID,
+			UserName:                fallback(row.UserName, "Unknown user"),
+			ItemID:                  row.ItemID,
+			ItemName:                fallback(row.ItemName, "Removed from library"),
+			ItemType:                fallback(row.ItemType, "Unknown"),
+			SeriesName:              row.SeriesName,
+			SeriesID:                row.SeriesID,
+			OccurredAt:              formatTimestamp(row.OccurredAt),
+			DurationSeconds:         row.DurationSeconds,
+			Source:                  row.Source,
+			Status:                  fallback(row.Status, analytics.WatchUnknown),
+			EndedAt:                 timestampPtr(row.EndedAt),
+			RuntimeSeconds:          row.RuntimeSeconds,
+			FurthestPositionSeconds: row.FurthestPositionSeconds,
 		})
 	}
 	return out

@@ -1,4 +1,4 @@
-import type { Coverage } from './types'
+import type { ActivityEntry, Coverage } from './types'
 
 const numberFormat = new Intl.NumberFormat('en-US')
 
@@ -87,6 +87,56 @@ export function formatDayRelative(iso: string | undefined | null): string {
 
 function startOfLocalDay(date: Date): number {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+}
+
+/**
+ * Whether an observed watch covered (nearly) the whole item. Both signals come
+ * from the sampler — seconds credited and furthest position reached — so a
+ * seek to the credits after a few minutes never reads as a full watch, and a
+ * resume into the last minutes never reads as one either. Credited seconds
+ * alone never suffice when a furthest position exists: segment re-watches can
+ * sum to the full runtime without the sampler ever seeing the second half.
+ * The credited-only path is for imported sessions (JellyGlance) that recorded
+ * a duration but no positions.
+ */
+export function isFullWatch(item: ActivityEntry): boolean {
+  const runtime = item.runtime_seconds
+  const watched = item.duration_seconds
+  if (!runtime || runtime <= 0 || watched === null) return false
+  const furthest = item.furthest_position_seconds
+  if (furthest !== null) {
+    return furthest >= runtime * 0.95 && watched >= runtime * 0.8
+  }
+  return watched >= runtime * 0.95
+}
+
+function watchNoun(item: ActivityEntry): string {
+  switch (item.item_type) {
+    case 'Episode':
+      return 'episode'
+    case 'Movie':
+      return 'movie'
+    default:
+      return 'playback'
+  }
+}
+
+/**
+ * One natural sentence per watch, replacing the old started/stopped pair:
+ * still playing, finished, watched part of it, or just played (when nothing
+ * was observed). Unknown-runtime partial watches say "some of" rather than
+ * claiming a share the sampler never measured.
+ */
+export function watchPhrase(item: ActivityEntry): string {
+  const noun = watchNoun(item)
+  const who = item.user_name
+  if (item.status === 'in_progress') return `${who} is watching the ${noun}`
+  if (item.status === 'ended' && item.duration_seconds !== null && item.duration_seconds > 0) {
+    if (isFullWatch(item)) return `${who} finished the ${noun}`
+    if (item.runtime_seconds) return `${who} watched part of the ${noun}`
+    return `${who} watched some of the ${noun}`
+  }
+  return `${who} played the ${noun}`
 }
 
 /** Local "Today, 8:42 PM" style label used in activity rows. */
