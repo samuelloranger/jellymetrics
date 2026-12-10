@@ -571,6 +571,8 @@ func TestActivityRowsMergeObservedWatch(t *testing.T) {
 		{ID: "ep-part", Type: "Episode", Name: "Partial", RuntimeTicks: runtimeTicks},
 		{ID: "ep-live", Type: "Episode", Name: "Live", RuntimeTicks: runtimeTicks},
 		{ID: "ep-hist", Type: "Episode", Name: "Historical", RuntimeTicks: runtimeTicks},
+		{ID: "ep-dup", Type: "Episode", Name: "Duplicated", RuntimeTicks: runtimeTicks},
+		{ID: "ep-recon", Type: "Episode", Name: "Reconnected", RuntimeTicks: runtimeTicks},
 	}, base); err != nil {
 		t.Fatalf("UpsertCatalogItems: %v", err)
 	}
@@ -581,6 +583,8 @@ func TestActivityRowsMergeObservedWatch(t *testing.T) {
 		{SourceKey: "part-stop", Type: "VideoPlaybackStopped", UserID: "user-1", ItemID: "ep-part", OccurredAt: base.Add(2*time.Hour + 11*time.Minute)},
 		{SourceKey: "live-start", Type: "VideoPlayback", UserID: "user-1", ItemID: "ep-live", OccurredAt: base.Add(4 * time.Hour)},
 		{SourceKey: "hist-start", Type: "VideoPlayback", UserID: "user-1", ItemID: "ep-hist", OccurredAt: base.Add(6 * time.Hour)},
+		{SourceKey: "dup-start", Type: "VideoPlayback", UserID: "user-1", ItemID: "ep-dup", OccurredAt: base.Add(8 * time.Hour)},
+		{SourceKey: "recon-start", Type: "VideoPlayback", UserID: "user-1", ItemID: "ep-recon", OccurredAt: base.Add(10 * time.Hour)},
 	}); err != nil {
 		t.Fatalf("InsertActivityEntries: %v", err)
 	}
@@ -598,11 +602,26 @@ func TestActivityRowsMergeObservedWatch(t *testing.T) {
 	sample("sess-part", "ep-part", base.Add(2*time.Hour+40*time.Second), 600, 650, false)
 	sample("sess-live", "ep-live", base.Add(4*time.Hour+30*time.Second), 120, 300, true)
 
-	rows, err := s.ActivityRowsInRange(ctx, base.Add(-time.Hour), base.Add(7*time.Hour))
+	// Two concurrent sessions measured the same half hour twice: the merged
+	// watch must count it once, not sum to a full runtime.
+	dupStart := base.Add(8 * time.Hour)
+	sample("sess-dup-a", "ep-dup", dupStart.Add(30*time.Second), 900, 900, true)
+	sample("sess-dup-a", "ep-dup", dupStart.Add(30*time.Minute), 1800, 1800, false)
+	sample("sess-dup-b", "ep-dup", dupStart.Add(50*time.Second), 900, 900, true)
+	sample("sess-dup-b", "ep-dup", dupStart.Add(28*time.Minute), 1800, 1800, false)
+
+	// A client that reconnects moments later leaves two sequential sessions
+	// under the same activity start: both count.
+	reconStart := base.Add(10 * time.Hour)
+	sample("sess-recon-a", "ep-recon", reconStart.Add(80*time.Second), 60, 60, false)
+	sample("sess-recon-b", "ep-recon", reconStart.Add(100*time.Second), 300, 360, true)
+	sample("sess-recon-b", "ep-recon", reconStart.Add(10*time.Minute), 600, 660, false)
+
+	rows, err := s.ActivityRowsInRange(ctx, base.Add(-time.Hour), base.Add(11*time.Hour))
 	if err != nil {
 		t.Fatalf("ActivityRowsInRange: %v", err)
 	}
-	if len(rows) != 4 {
+	if len(rows) != 6 {
 		t.Fatalf("rows = %#v, want one per watch (stops merged away)", rows)
 	}
 	byItem := map[string]analytics.ActivityRow{}
@@ -631,6 +650,16 @@ func TestActivityRowsMergeObservedWatch(t *testing.T) {
 	if hist.Status != analytics.WatchUnknown || hist.DurationSeconds != nil ||
 		hist.RuntimeSeconds != nil || hist.FurthestPositionSeconds != nil {
 		t.Fatalf("historical row = %#v, want unknown with no duration or positions", hist)
+	}
+	dup := byItem["ep-dup"]
+	if dup.DurationSeconds == nil || *dup.DurationSeconds != 1800 ||
+		dup.FurthestPositionSeconds == nil || *dup.FurthestPositionSeconds != 1800 {
+		t.Fatalf("duplicated row = %#v, want the shared half hour counted once (1800s)", dup)
+	}
+	recon := byItem["ep-recon"]
+	if recon.DurationSeconds == nil || *recon.DurationSeconds != 660 ||
+		recon.FurthestPositionSeconds == nil || *recon.FurthestPositionSeconds != 660 {
+		t.Fatalf("reconnected row = %#v, want both sequential sessions summed (660s)", recon)
 	}
 
 	recent, err := s.RecentActivity(ctx, 10)

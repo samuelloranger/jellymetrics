@@ -59,9 +59,11 @@ Question: **what played, when, and by whom?**
   in that sitting (`12 min in` while playing).
 - Filters: range, user, item type. Cursor pagination.
 - A watch reads "finished" only when sampler evidence covers nearly all of
-  the runtime (credited seconds ≥95%, or furthest position ≥95% with ≥80%
-  credited); a seek to the end never counts. Historical rows always show `—`
-  for duration, never an inferred duration.
+  the runtime: furthest position ≥95% with ≥80% credited, or — for imported
+  sessions that recorded no positions — ≥95% credited alone. A seek to the
+  end never counts, and credited seconds never suffice when a furthest
+  position exists. Historical rows always show `—` for duration, never an
+  inferred duration.
 - Empty state distinguishes no plays in range from tracking not started.
 
 ## Insights `/insights`

@@ -94,7 +94,10 @@ func (s *Store) ActivityRowsInRange(ctx context.Context, from, to time.Time) ([]
 	if err != nil {
 		return nil, err
 	}
-	live, err := s.livePlays(ctx, &from, &to, 0)
+	// Live plays use the same lookback bound: a session first sampled just
+	// before `from` can still be the match for a start just after it. The
+	// OccurredAt filter below remains the range gate for rows.
+	live, err := s.livePlays(ctx, &lookback, &to, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -708,61 +711,122 @@ func playToActivityRow(play analytics.Play) analytics.ActivityRow {
 	}
 }
 
-// watchAgg folds every live session matched to one activity start into the
-// single watch the feed shows for it. Several sessions can belong to one
-// sitting (a client reconnects mid-episode), so seconds add up and the
-// furthest sampled position wins.
-type watchAgg struct {
+// watchSpan is one live session's contribution to a merged watch.
+type watchSpan struct {
+	start        time.Time
+	end          time.Time // session end; unused while open
+	open         bool      // session still active: its interval has no end yet
 	seconds      int64
-	active       bool
-	endedAt      *time.Time
 	furthestTick int64
 	runtimeTicks int64
+	active       bool
+	endedAt      *time.Time
 }
 
-func aggFromPlay(play analytics.Play) watchAgg {
-	agg := watchAgg{active: play.Active, endedAt: play.EndedAt,
-		furthestTick: play.MaxPositionTicks, runtimeTicks: play.RuntimeTicks}
-	if play.ObservedSeconds != nil {
-		agg.seconds = *play.ObservedSeconds
+var watchFarFuture = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+
+func (s watchSpan) endOrFarFuture() time.Time {
+	if s.open {
+		return watchFarFuture
 	}
-	return agg
+	return s.end
+}
+
+// watchAgg folds every live session matched to one activity start into the
+// single watch the feed shows for it. Sequential sessions (a client reconnects
+// mid-episode) add their seconds; overlapping sessions — two clients, or a
+// duplicate registration — measured the same minutes twice, so an overlapping
+// cluster contributes only its largest session instead of the sum.
+type watchAgg struct {
+	spans []watchSpan
+}
+
+func spanFromPlay(play analytics.Play) watchSpan {
+	span := watchSpan{
+		start: play.StartAt, open: play.Active, active: play.Active,
+		endedAt: play.EndedAt, furthestTick: play.MaxPositionTicks,
+		runtimeTicks: play.RuntimeTicks,
+	}
+	if play.EndedAt != nil {
+		span.end = *play.EndedAt
+	} else {
+		span.end = play.StartAt
+	}
+	if play.ObservedSeconds != nil {
+		span.seconds = *play.ObservedSeconds
+	}
+	return span
 }
 
 func (a *watchAgg) add(play analytics.Play) {
-	other := aggFromPlay(play)
-	a.seconds += other.seconds
-	a.active = a.active || other.active
-	if other.endedAt != nil && (a.endedAt == nil || other.endedAt.After(*a.endedAt)) {
-		ended := *other.endedAt
-		a.endedAt = &ended
+	a.spans = append(a.spans, spanFromPlay(play))
+}
+
+// totalSeconds sums sequential spans and takes the largest span of each
+// overlapping cluster.
+func (a watchAgg) totalSeconds() int64 {
+	spans := append([]watchSpan(nil), a.spans...)
+	sort.SliceStable(spans, func(i, j int) bool {
+		if !spans[i].start.Equal(spans[j].start) {
+			return spans[i].start.Before(spans[j].start)
+		}
+		return spans[i].endOrFarFuture().Before(spans[j].endOrFarFuture())
+	})
+	var total int64
+	for i := 0; i < len(spans); {
+		best := spans[i].seconds
+		clusterEnd := spans[i].endOrFarFuture()
+		j := i + 1
+		for j < len(spans) && !spans[j].start.After(clusterEnd) {
+			if spans[j].seconds > best {
+				best = spans[j].seconds
+			}
+			if end := spans[j].endOrFarFuture(); end.After(clusterEnd) {
+				clusterEnd = end
+			}
+			j++
+		}
+		total += best
+		i = j
 	}
-	if other.furthestTick > a.furthestTick {
-		a.furthestTick = other.furthestTick
-	}
-	if a.runtimeTicks == 0 {
-		a.runtimeTicks = other.runtimeTicks
-	}
+	return total
 }
 
 // applyTo stamps the merged watch onto row. An active session wins over ended
 // ones: a sitting still being sampled somewhere is in progress, full stop.
 func (a watchAgg) applyTo(row *analytics.ActivityRow) {
-	seconds := a.seconds
+	seconds := a.totalSeconds()
 	row.DurationSeconds = &seconds
-	if a.active {
+
+	var furthestTick, runtimeTicks int64
+	var endedAt *time.Time
+	active := false
+	for _, span := range a.spans {
+		active = active || span.active
+		if span.furthestTick > furthestTick {
+			furthestTick = span.furthestTick
+		}
+		if runtimeTicks == 0 {
+			runtimeTicks = span.runtimeTicks
+		}
+		if span.endedAt != nil && (endedAt == nil || span.endedAt.After(*endedAt)) {
+			ended := *span.endedAt
+			endedAt = &ended
+		}
+	}
+	if active {
 		row.Status = analytics.WatchInProgress
 		row.EndedAt = nil
 	} else {
 		row.Status = analytics.WatchEnded
-		row.EndedAt = a.endedAt
+		row.EndedAt = endedAt
 	}
-	if a.runtimeTicks > 0 {
-		runtime := jellyfin.TicksToSeconds(a.runtimeTicks)
+	if runtimeTicks > 0 {
+		runtime := jellyfin.TicksToSeconds(runtimeTicks)
 		row.RuntimeSeconds = &runtime
 	}
-	if a.furthestTick > 0 {
-		furthest := jellyfin.TicksToSeconds(a.furthestTick)
+	if furthestTick > 0 {
+		furthest := jellyfin.TicksToSeconds(furthestTick)
 		row.FurthestPositionSeconds = &furthest
 	}
 }
@@ -812,7 +876,9 @@ func mergeWatchRows(starts, live []analytics.Play) []analytics.ActivityRow {
 	}
 	for _, play := range unmatched {
 		row := playToActivityRow(play)
-		aggFromPlay(play).applyTo(&row)
+		agg := watchAgg{}
+		agg.add(play)
+		agg.applyTo(&row)
 		rows = append(rows, row)
 	}
 	return rows

@@ -92,9 +92,18 @@ describe('isFullWatch', () => {
     const base = { status: 'ended' as const, runtime_seconds: 3600 }
     expect(isFullWatch(watch({ ...base, duration_seconds: 300, furthest_position_seconds: 3550 }))).toBe(false)
     expect(isFullWatch(watch({ ...base, duration_seconds: 3420, furthest_position_seconds: 3500 }))).toBe(true)
-    expect(isFullWatch(watch({ ...base, duration_seconds: 3420, furthest_position_seconds: null }))).toBe(true)
     expect(isFullWatch(watch({ ...base, duration_seconds: 2900, furthest_position_seconds: 3500 }))).toBe(true)
     expect(isFullWatch(watch({ ...base, duration_seconds: null }))).toBe(false)
     expect(isFullWatch(watch({ status: 'ended', duration_seconds: 3500 }))).toBe(false)
+  })
+
+  it('never calls a watch finished on credited seconds alone when a position exists', () => {
+    // Segment re-watches can credit 95%+ of the runtime while the sampler
+    // never saw past halfway.
+    const base = { status: 'ended' as const, runtime_seconds: 3600 }
+    expect(isFullWatch(watch({ ...base, duration_seconds: 3420, furthest_position_seconds: 1800 }))).toBe(false)
+    expect(isFullWatch(watch({ ...base, duration_seconds: 3600, furthest_position_seconds: 1800 }))).toBe(false)
+    // No position recorded (imported sessions): credited seconds decide.
+    expect(isFullWatch(watch({ ...base, duration_seconds: 3420, furthest_position_seconds: null }))).toBe(true)
   })
 })

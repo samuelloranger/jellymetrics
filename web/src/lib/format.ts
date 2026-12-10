@@ -93,15 +93,21 @@ function startOfLocalDay(date: Date): number {
  * Whether an observed watch covered (nearly) the whole item. Both signals come
  * from the sampler — seconds credited and furthest position reached — so a
  * seek to the credits after a few minutes never reads as a full watch, and a
- * resume into the last minutes never reads as one either.
+ * resume into the last minutes never reads as one either. Credited seconds
+ * alone never suffice when a furthest position exists: segment re-watches can
+ * sum to the full runtime without the sampler ever seeing the second half.
+ * The credited-only path is for imported sessions (JellyGlance) that recorded
+ * a duration but no positions.
  */
 export function isFullWatch(item: ActivityEntry): boolean {
   const runtime = item.runtime_seconds
   const watched = item.duration_seconds
   if (!runtime || runtime <= 0 || watched === null) return false
-  if (watched >= runtime * 0.95) return true
   const furthest = item.furthest_position_seconds
-  return furthest !== null && furthest >= runtime * 0.95 && watched >= runtime * 0.8
+  if (furthest !== null) {
+    return furthest >= runtime * 0.95 && watched >= runtime * 0.8
+  }
+  return watched >= runtime * 0.95
 }
 
 function watchNoun(item: ActivityEntry): string {
