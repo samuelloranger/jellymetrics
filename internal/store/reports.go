@@ -777,7 +777,10 @@ func (a watchAgg) totalSeconds() int64 {
 		best := spans[i].seconds
 		clusterEnd := spans[i].endOrFarFuture()
 		j := i + 1
-		for j < len(spans) && !spans[j].start.After(clusterEnd) {
+		// Strict overlap only: a session starting at the exact tick another
+		// ended is a sequential handoff (the sampler closes vanished sessions
+		// and records new ones in the same tick), so touching spans sum.
+		for j < len(spans) && spans[j].start.Before(clusterEnd) {
 			if spans[j].seconds > best {
 				best = spans[j].seconds
 			}

@@ -611,10 +611,11 @@ func TestActivityRowsMergeObservedWatch(t *testing.T) {
 	sample("sess-dup-b", "ep-dup", dupStart.Add(28*time.Minute), 1800, 1800, false)
 
 	// A client that reconnects moments later leaves two sequential sessions
-	// under the same activity start: both count.
+	// under the same activity start: both count. Session B is first sampled
+	// at the exact tick session A ended — a touching handoff, not an overlap.
 	reconStart := base.Add(10 * time.Hour)
 	sample("sess-recon-a", "ep-recon", reconStart.Add(80*time.Second), 60, 60, false)
-	sample("sess-recon-b", "ep-recon", reconStart.Add(100*time.Second), 300, 360, true)
+	sample("sess-recon-b", "ep-recon", reconStart.Add(80*time.Second), 300, 360, true)
 	sample("sess-recon-b", "ep-recon", reconStart.Add(10*time.Minute), 600, 660, false)
 
 	rows, err := s.ActivityRowsInRange(ctx, base.Add(-time.Hour), base.Add(11*time.Hour))
