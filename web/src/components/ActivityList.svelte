@@ -1,27 +1,27 @@
 <script lang="ts">
-  import { formatDuration, formatWhen } from '$lib/format'
+  import { formatDuration, formatWhen, watchPhrase } from '$lib/format'
   import { posterID } from '$lib/posters'
   import type { ActivityEntry } from '$lib/types'
 
-  let { items, showSource = false }: { items: ActivityEntry[]; showSource?: boolean } = $props()
+  let { items }: { items: ActivityEntry[] } = $props()
 
-  // Keeps the event and the media type in one phrase, so "started" never sits on
-  // a different line than "episode".
-  function eventLabel(item: ActivityEntry): string {
-    const verb = item.type === 'playback_start' ? 'started' : 'stopped'
-    switch (item.item_type) {
-      case 'Episode':
-        return `episode ${verb}`
-      case 'Movie':
-        return `movie ${verb}`
-      default:
-        return `playback ${verb}`
-    }
+  // One row per watch. The right-aligned clock is when the watch began
+  // ("since …" while it is still going); the far column carries the observed
+  // seconds watched in this sitting, or nothing when none were recorded.
+  function timeLabel(item: ActivityEntry): string {
+    const when = formatWhen(item.occurred_at)
+    return item.status === 'in_progress' ? `since ${when}` : when
+  }
+
+  function durationLabel(item: ActivityEntry): string | null {
+    if (item.duration_seconds === null || item.duration_seconds <= 0) return null
+    const watched = formatDuration(item.duration_seconds)
+    return item.status === 'in_progress' ? `${watched} in` : watched
   }
 </script>
 
 {#if items.length === 0}
-  <p class="text-[13px] text-muted">No playback events in this window yet.</p>
+  <p class="text-[13px] text-muted">No watches in this window yet.</p>
 {:else}
   <ul class="grid">
     {#each items as item (item.id)}
@@ -50,21 +50,17 @@
             <p class="truncate text-[12px] text-muted">{item.series_name}</p>
           {/if}
           <p class="mt-1 flex flex-wrap items-baseline gap-x-2 text-[11px] text-faint">
-            <span class="whitespace-nowrap">{item.user_name} · {eventLabel(item)}</span>
-            <span class="ml-auto shrink-0 tabular">
-              {#if showSource && item.source === 'live'}<span class="text-muted">live · </span>{/if}{formatWhen(
-                item.occurred_at,
-              )}
-            </span>
+            <span class="whitespace-nowrap">{watchPhrase(item)}</span>
+            <span class="ml-auto shrink-0 tabular">{timeLabel(item)}</span>
           </p>
         </div>
 
         <span class="text-right text-[12px] text-muted tabular">
-          {#if item.duration_seconds !== null}
-            {formatDuration(item.duration_seconds)}
+          {#if durationLabel(item) !== null}
+            {durationLabel(item)}
           {:else}
             <span aria-hidden="true">—</span>
-            <span class="sr-only">duration not recorded</span>
+            <span class="sr-only">watch time not recorded</span>
           {/if}
         </span>
       </li>

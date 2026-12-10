@@ -40,8 +40,9 @@ manager. Use Go 1.27.4.
 
 - No app login after one-time setup. Network isolation is access control.
 - Never send the Jellyfin API key to the browser, logs, fixtures, or API responses.
-- Historical activity-log plays have no duration. Never infer duration by
-  pairing playback start/stop rows.
+- Activity-log plays with no observed session have no duration. Never infer
+  duration by pairing playback start/stop rows; observed seconds attach only
+  from a sampler/JellyGlance session matched to the start.
 - Observed watch time credits only valid consecutive session samples.
 - All Jellyfin users are included, including hidden users.
 - The service worker never caches `/api/*`.

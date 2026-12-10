@@ -75,8 +75,12 @@
 - `plays`: unique starts in the range after live/activity-log deduplication.
 - `observed_watch_seconds`: credited sample seconds in the range.
 - `active_viewers`: distinct users with at least one play start in the range.
-- `recent_activity`: merged activity-log and live starts, deduplicated, newest
-  first. Historical rows always have `duration_seconds: null`.
+- `recent_activity`: one row per watch, newest first. A live session matched
+  to an activity-log start within the dedupe window merges its observed
+  seconds, status, end time, runtime, and furthest position onto that start's
+  row instead of becoming a second row; activity-log stop rows are stored raw
+  but never surfaced. Watches with no observed session always have
+  `duration_seconds: null` and status `unknown`.
 
 ## Coverage and freshness
 

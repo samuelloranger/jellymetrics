@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/samuelloranger/jellymetrics/internal/analytics"
+	"github.com/samuelloranger/jellymetrics/internal/jellyfin"
 	"github.com/samuelloranger/jellymetrics/internal/ports"
 	"github.com/samuelloranger/jellymetrics/internal/quality"
 )
@@ -61,12 +62,13 @@ func (s *Store) PlaysInRange(ctx context.Context, from, to time.Time) ([]analyti
 	return plays, nil
 }
 
-// RecentActivity returns the newest merged playback starts across all time.
+// RecentActivity returns the newest watches across all time: one row per
+// play, with any matched live session merged onto its activity-log start.
 func (s *Store) RecentActivity(ctx context.Context, limit int) ([]analytics.ActivityRow, error) {
 	if limit <= 0 {
 		limit = 12
 	}
-	// Read a wider slice than the page so deduplication cannot empty it.
+	// Read a wider slice than the page so matching cannot empty it.
 	fetch := limit * 4
 	activityStarts, err := s.activityStarts(ctx, nil, nil, fetch)
 	if err != nil {
@@ -77,23 +79,18 @@ func (s *Store) RecentActivity(ctx context.Context, limit int) ([]analytics.Acti
 	if err != nil {
 		return nil, err
 	}
-	kept := dedupeLivePlays(activityStarts, live)
 
-	rows := make([]analytics.ActivityRow, 0, len(activityStarts)+len(kept))
-	for _, play := range activityStarts {
-		rows = append(rows, playToActivityRow(play))
-	}
-	for _, play := range kept {
-		rows = append(rows, playToActivityRow(play))
-	}
+	rows := mergeWatchRows(activityStarts, live)
 	sortRowsDesc(rows)
 	return head(rows, limit), nil
 }
 
-// ActivityRowsInRange merges activity-log starts and stops with live plays.
+// ActivityRowsInRange returns one row per watch that started in [from, to).
+// Activity-log stop rows never become rows; a live session matched to a start
+// within the dedupe window merges its observed watch onto that start's row.
 func (s *Store) ActivityRowsInRange(ctx context.Context, from, to time.Time) ([]analytics.ActivityRow, error) {
 	lookback := from.Add(-PlayDedupeWindow)
-	events, err := s.activityEvents(ctx, &lookback, &to)
+	starts, err := s.activityStarts(ctx, &lookback, &to, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -101,27 +98,14 @@ func (s *Store) ActivityRowsInRange(ctx context.Context, from, to time.Time) ([]
 	if err != nil {
 		return nil, err
 	}
-	starts := make([]analytics.Play, 0, len(events))
-	for _, row := range events {
-		if row.Type != analytics.EventPlaybackStart {
-			continue
-		}
-		starts = append(starts, analytics.Play{
-			ID: row.ID, UserID: row.UserID, ItemID: row.ItemID, StartAt: row.OccurredAt,
-			Source: analytics.SourceActivityLog,
-		})
-	}
-	kept := dedupeLivePlays(starts, live)
 
-	rows := make([]analytics.ActivityRow, 0, len(events)+len(kept))
-	for _, row := range events {
+	merged := mergeWatchRows(starts, live)
+	rows := make([]analytics.ActivityRow, 0, len(merged))
+	for _, row := range merged {
 		if row.OccurredAt.Before(from) {
 			continue
 		}
 		rows = append(rows, row)
-	}
-	for _, play := range kept {
-		rows = append(rows, playToActivityRow(play))
 	}
 	sortRowsDesc(rows)
 	return rows, nil
@@ -586,50 +570,6 @@ func (s *Store) HasUser(ctx context.Context, userID string) (bool, error) {
 	return true, nil
 }
 
-// activityEvents reads activity-log playback starts and stops, newest first.
-func (s *Store) activityEvents(ctx context.Context, from, to *time.Time) ([]analytics.ActivityRow, error) {
-	query, args := activityQuery(`
-		SELECT a.source_entry_key, a.type, COALESCE(a.user_id, ''), COALESCE(u.name, ''),
-		       COALESCE(a.item_id, ''), COALESCE(m.name, ''), COALESCE(m.type, ''),
-		       COALESCE(series.name, ''), COALESCE(m.series_id, ''), a.occurred_at
-		FROM activity_log_entries a
-		LEFT JOIN users u ON u.id = a.user_id
-		LEFT JOIN media_items m ON m.id = a.item_id
-		LEFT JOIN media_items series ON series.id = m.series_id`,
-		`REPLACE(LOWER(a.type), '_', '.') IN ('playback.start', 'playback.stop', 'videoplayback', 'videoplaybackstopped')`, from, to, 0)
-	rows, err := s.read.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("store: list activity events: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-
-	events := []analytics.ActivityRow{}
-	for rows.Next() {
-		var (
-			row      analytics.ActivityRow
-			rawType  string
-			occurred string
-		)
-		if err := rows.Scan(&row.ID, &rawType, &row.UserID, &row.UserName, &row.ItemID,
-			&row.ItemName, &row.ItemType, &row.SeriesName, &row.SeriesID, &occurred); err != nil {
-			return nil, fmt.Errorf("store: scan activity event: %w", err)
-		}
-		row.Type = playbackEventName(rawType)
-		if row.Type == "" {
-			continue
-		}
-		if row.OccurredAt, err = parseTime(occurred); err != nil {
-			return nil, err
-		}
-		row.Source = analytics.SourceActivityLog
-		events = append(events, row)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: iterate activity events: %w", err)
-	}
-	return events, nil
-}
-
 func activityQuery(selectFrom, predicate string, from, to *time.Time, limit int) (string, []any) {
 	where := []string{predicate}
 	args := []any{}
@@ -666,7 +606,8 @@ func (s *Store) livePlays(ctx context.Context, from, to *time.Time, limit int) (
 	query := `
 		SELECT s.session_key, s.user_id, COALESCE(u.name, ''), s.item_id,
 		       COALESCE(m.name, ''), COALESCE(m.type, ''), COALESCE(series.name, ''),
-		       COALESCE(m.series_id, ''), s.started_at, COALESCE(o.seconds, 0)
+		       COALESCE(m.series_id, ''), s.started_at, COALESCE(o.seconds, 0),
+		       s.ended_at, s.is_active, s.max_position_ticks, COALESCE(m.runtime_ticks, 0)
 		FROM observed_sessions s
 		LEFT JOIN users u ON u.id = s.user_id
 		LEFT JOIN media_items m ON m.id = s.item_id
@@ -697,9 +638,12 @@ func (s *Store) livePlays(ctx context.Context, from, to *time.Time, limit int) (
 			play     analytics.Play
 			started  string
 			observed int64
+			ended    sql.NullString
+			active   int
 		)
 		if err := rows.Scan(&play.SessionKey, &play.UserID, &play.UserName, &play.ItemID,
-			&play.ItemName, &play.ItemType, &play.SeriesName, &play.SeriesID, &started, &observed); err != nil {
+			&play.ItemName, &play.ItemType, &play.SeriesName, &play.SeriesID, &started, &observed,
+			&ended, &active, &play.MaxPositionTicks, &play.RuntimeTicks); err != nil {
 			return nil, fmt.Errorf("store: scan live play: %w", err)
 		}
 		if play.StartAt, err = parseTime(started); err != nil {
@@ -708,6 +652,10 @@ func (s *Store) livePlays(ctx context.Context, from, to *time.Time, limit int) (
 		play.ID = "live:" + play.SessionKey
 		play.Source = analytics.SourceLive
 		play.ObservedSeconds = &observed
+		play.Active = active != 0
+		if play.EndedAt, err = timePtr(ended); err != nil {
+			return nil, err
+		}
 		plays = append(plays, play)
 	}
 	if err := rows.Err(); err != nil {
@@ -756,22 +704,118 @@ func playToActivityRow(play analytics.Play) analytics.ActivityRow {
 		OccurredAt:      play.StartAt,
 		DurationSeconds: play.ObservedSeconds,
 		Source:          play.Source,
+		Status:          analytics.WatchUnknown,
 	}
 }
 
-// playbackEventName maps a stored Jellyfin event type to the API's event names.
-// Jellyfin 12.4 servers log "VideoPlayback"/"VideoPlaybackStopped"; fixtures and
-// older rows use "playback.start"/"playback.stop" (also seen with underscores),
-// so every spelling is accepted.
-func playbackEventName(raw string) string {
-	switch strings.ReplaceAll(strings.ToLower(raw), "_", ".") {
-	case "playback.start", "videoplayback":
-		return analytics.EventPlaybackStart
-	case "playback.stop", "videoplaybackstopped":
-		return analytics.EventPlaybackStop
-	default:
-		return ""
+// watchAgg folds every live session matched to one activity start into the
+// single watch the feed shows for it. Several sessions can belong to one
+// sitting (a client reconnects mid-episode), so seconds add up and the
+// furthest sampled position wins.
+type watchAgg struct {
+	seconds      int64
+	active       bool
+	endedAt      *time.Time
+	furthestTick int64
+	runtimeTicks int64
+}
+
+func aggFromPlay(play analytics.Play) watchAgg {
+	agg := watchAgg{active: play.Active, endedAt: play.EndedAt,
+		furthestTick: play.MaxPositionTicks, runtimeTicks: play.RuntimeTicks}
+	if play.ObservedSeconds != nil {
+		agg.seconds = *play.ObservedSeconds
 	}
+	return agg
+}
+
+func (a *watchAgg) add(play analytics.Play) {
+	other := aggFromPlay(play)
+	a.seconds += other.seconds
+	a.active = a.active || other.active
+	if other.endedAt != nil && (a.endedAt == nil || other.endedAt.After(*a.endedAt)) {
+		ended := *other.endedAt
+		a.endedAt = &ended
+	}
+	if other.furthestTick > a.furthestTick {
+		a.furthestTick = other.furthestTick
+	}
+	if a.runtimeTicks == 0 {
+		a.runtimeTicks = other.runtimeTicks
+	}
+}
+
+// applyTo stamps the merged watch onto row. An active session wins over ended
+// ones: a sitting still being sampled somewhere is in progress, full stop.
+func (a watchAgg) applyTo(row *analytics.ActivityRow) {
+	seconds := a.seconds
+	row.DurationSeconds = &seconds
+	if a.active {
+		row.Status = analytics.WatchInProgress
+		row.EndedAt = nil
+	} else {
+		row.Status = analytics.WatchEnded
+		row.EndedAt = a.endedAt
+	}
+	if a.runtimeTicks > 0 {
+		runtime := jellyfin.TicksToSeconds(a.runtimeTicks)
+		row.RuntimeSeconds = &runtime
+	}
+	if a.furthestTick > 0 {
+		furthest := jellyfin.TicksToSeconds(a.furthestTick)
+		row.FurthestPositionSeconds = &furthest
+	}
+}
+
+// mergeWatchRows turns activity starts and live sessions into one row per
+// watch. A live session joins the closest start by the same user for the same
+// item inside the dedupe window instead of becoming its own row; unmatched
+// live sessions stand alone. Starts with no live session stay historical:
+// status unknown, no duration, nothing inferred.
+func mergeWatchRows(starts, live []analytics.Play) []analytics.ActivityRow {
+	matched := make([]*watchAgg, len(starts))
+	unmatched := make([]analytics.Play, 0, len(live))
+	for _, candidate := range live {
+		best := -1
+		var bestDelta time.Duration
+		for i, start := range starts {
+			if start.UserID == "" || start.UserID != candidate.UserID || start.ItemID != candidate.ItemID {
+				continue
+			}
+			delta := start.StartAt.Sub(candidate.StartAt)
+			if delta < 0 {
+				delta = -delta
+			}
+			if delta > PlayDedupeWindow || (best >= 0 && delta >= bestDelta) {
+				continue
+			}
+			best, bestDelta = i, delta
+		}
+		if best < 0 {
+			unmatched = append(unmatched, candidate)
+			continue
+		}
+		if matched[best] == nil {
+			agg := watchAgg{}
+			matched[best] = &agg
+		}
+		matched[best].add(candidate)
+	}
+
+	rows := make([]analytics.ActivityRow, 0, len(starts)+len(unmatched))
+	for i, start := range starts {
+		row := playToActivityRow(start)
+		if matched[i] != nil {
+			matched[i].applyTo(&row)
+		}
+		rows = append(rows, row)
+	}
+	for _, play := range unmatched {
+		row := playToActivityRow(play)
+		aggFromPlay(play).applyTo(&row)
+		rows = append(rows, row)
+	}
+	return rows
 }
 
 func sortPlaysDesc(plays []analytics.Play) {

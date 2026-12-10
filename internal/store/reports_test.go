@@ -170,14 +170,23 @@ func TestPlaysInRangeDedupesLiveAgainstActivityLog(t *testing.T) {
 		t.Fatalf("ActivityRowsInRange: %v", err)
 	}
 	types := map[string]int{}
-	for _, row := range rows {
+	var merged *analytics.ActivityRow
+	for i, row := range rows {
 		types[row.Type]++
-		if row.Source == analytics.SourceActivityLog && row.DurationSeconds != nil {
-			t.Fatalf("historical activity carried a duration: %#v", row)
+		if row.ID == "start-1" {
+			merged = &rows[i]
 		}
 	}
-	if types[analytics.EventPlaybackStart] != 2 || types[analytics.EventPlaybackStop] != 1 {
-		t.Fatalf("activity types = %#v (rows %#v)", types, rows)
+	if types[analytics.EventPlaybackStart] != 2 || types[analytics.EventPlaybackStop] != 0 {
+		t.Fatalf("activity types = %#v (rows %#v), want one row per watch and no stop rows", types, rows)
+	}
+	// The matched live session merges onto the activity start: the row keeps
+	// the activity-log identity and start time, and carries the session's
+	// observed seconds and in-progress status.
+	if merged == nil || merged.Source != analytics.SourceActivityLog ||
+		merged.DurationSeconds == nil || *merged.DurationSeconds != 60 ||
+		merged.Status != analytics.WatchInProgress {
+		t.Fatalf("merged row = %#v, want activity start with 60s observed, in progress", merged)
 	}
 }
 
@@ -218,8 +227,8 @@ func TestPlaysInRangeAcceptsJellyfinActivityTypes(t *testing.T) {
 			isSession = true
 		}
 	}
-	if types[analytics.EventPlaybackStart] != 1 || types[analytics.EventPlaybackStop] != 1 {
-		t.Fatalf("activity types = %#v (rows %#v)", types, rows)
+	if types[analytics.EventPlaybackStart] != 1 || types[analytics.EventPlaybackStop] != 0 {
+		t.Fatalf("activity types = %#v (rows %#v), want the start only, never a stop row", types, rows)
 	}
 	if isSession {
 		t.Fatal("SessionStarted leaked into playback activity")
@@ -542,6 +551,96 @@ func mustUpsertUser(t *testing.T, s *Store, id, name string) {
 	t.Helper()
 	if err := s.UpsertUser(context.Background(), ports.User{ID: id, Name: name, LastSeenAt: time.Now().UTC()}); err != nil {
 		t.Fatalf("UpsertUser: %v", err)
+	}
+}
+
+// TestActivityRowsMergeObservedWatch pins the one-row-per-watch feed: a live
+// session matched to an activity start merges its observed seconds, status,
+// furthest position and runtime onto that start's row (start/stop pairs never
+// appear), a still-active session reads in progress, and a historical start
+// with no session stays duration-free.
+func TestActivityRowsMergeObservedWatch(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	base := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	const runtimeTicks = 3600 * 10_000_000
+
+	mustUpsertUser(t, s, "user-1", "Alice")
+	if _, err := s.UpsertCatalogItems(ctx, []CatalogItem{
+		{ID: "ep-full", Type: "Episode", Name: "Full", RuntimeTicks: runtimeTicks},
+		{ID: "ep-part", Type: "Episode", Name: "Partial", RuntimeTicks: runtimeTicks},
+		{ID: "ep-live", Type: "Episode", Name: "Live", RuntimeTicks: runtimeTicks},
+		{ID: "ep-hist", Type: "Episode", Name: "Historical", RuntimeTicks: runtimeTicks},
+	}, base); err != nil {
+		t.Fatalf("UpsertCatalogItems: %v", err)
+	}
+	if _, err := s.InsertActivityEntries(ctx, []ports.ActivityEntry{
+		{SourceKey: "full-start", Type: "VideoPlayback", UserID: "user-1", ItemID: "ep-full", OccurredAt: base},
+		{SourceKey: "full-stop", Type: "VideoPlaybackStopped", UserID: "user-1", ItemID: "ep-full", OccurredAt: base.Add(59 * time.Minute)},
+		{SourceKey: "part-start", Type: "VideoPlayback", UserID: "user-1", ItemID: "ep-part", OccurredAt: base.Add(2 * time.Hour)},
+		{SourceKey: "part-stop", Type: "VideoPlaybackStopped", UserID: "user-1", ItemID: "ep-part", OccurredAt: base.Add(2*time.Hour + 11*time.Minute)},
+		{SourceKey: "live-start", Type: "VideoPlayback", UserID: "user-1", ItemID: "ep-live", OccurredAt: base.Add(4 * time.Hour)},
+		{SourceKey: "hist-start", Type: "VideoPlayback", UserID: "user-1", ItemID: "ep-hist", OccurredAt: base.Add(6 * time.Hour)},
+	}); err != nil {
+		t.Fatalf("InsertActivityEntries: %v", err)
+	}
+
+	sample := func(key, item string, at time.Time, observed, positionSeconds int64, active bool) {
+		t.Helper()
+		if err := s.SaveObservedSample(ctx, ports.ObservedSample{
+			SessionKey: key, UserID: "user-1", ItemID: item, SampleAt: at,
+			ObservedSeconds: observed, PositionTicks: positionSeconds * 10_000_000, Active: active,
+		}); err != nil {
+			t.Fatalf("SaveObservedSample(%s): %v", key, err)
+		}
+	}
+	sample("sess-full", "ep-full", base.Add(time.Minute), 3500, 3550, false)
+	sample("sess-part", "ep-part", base.Add(2*time.Hour+40*time.Second), 600, 650, false)
+	sample("sess-live", "ep-live", base.Add(4*time.Hour+30*time.Second), 120, 300, true)
+
+	rows, err := s.ActivityRowsInRange(ctx, base.Add(-time.Hour), base.Add(7*time.Hour))
+	if err != nil {
+		t.Fatalf("ActivityRowsInRange: %v", err)
+	}
+	if len(rows) != 4 {
+		t.Fatalf("rows = %#v, want one per watch (stops merged away)", rows)
+	}
+	byItem := map[string]analytics.ActivityRow{}
+	for _, row := range rows {
+		byItem[row.ItemID] = row
+	}
+
+	full := byItem["ep-full"]
+	if full.Status != analytics.WatchEnded || full.DurationSeconds == nil || *full.DurationSeconds != 3500 ||
+		full.RuntimeSeconds == nil || *full.RuntimeSeconds != 3600 ||
+		full.FurthestPositionSeconds == nil || *full.FurthestPositionSeconds != 3550 ||
+		full.EndedAt == nil || !full.OccurredAt.Equal(base) {
+		t.Fatalf("full row = %#v, want ended 3500s of 3600s, furthest 3550s, at the activity start", full)
+	}
+	part := byItem["ep-part"]
+	if part.Status != analytics.WatchEnded || part.DurationSeconds == nil || *part.DurationSeconds != 600 ||
+		part.FurthestPositionSeconds == nil || *part.FurthestPositionSeconds != 650 {
+		t.Fatalf("partial row = %#v, want ended with 600s watched, furthest 650s", part)
+	}
+	live := byItem["ep-live"]
+	if live.Status != analytics.WatchInProgress || live.EndedAt != nil ||
+		live.DurationSeconds == nil || *live.DurationSeconds != 120 {
+		t.Fatalf("live row = %#v, want in progress, no end, 120s so far", live)
+	}
+	hist := byItem["ep-hist"]
+	if hist.Status != analytics.WatchUnknown || hist.DurationSeconds != nil ||
+		hist.RuntimeSeconds != nil || hist.FurthestPositionSeconds != nil {
+		t.Fatalf("historical row = %#v, want unknown with no duration or positions", hist)
+	}
+
+	recent, err := s.RecentActivity(ctx, 10)
+	if err != nil {
+		t.Fatalf("RecentActivity: %v", err)
+	}
+	for _, row := range recent {
+		if row.ItemID == "ep-full" && (row.DurationSeconds == nil || *row.DurationSeconds != 3500) {
+			t.Fatalf("recent full row = %#v, want the merged observed watch", row)
+		}
 	}
 }
 

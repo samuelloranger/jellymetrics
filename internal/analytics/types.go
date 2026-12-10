@@ -25,6 +25,16 @@ const (
 	EventPlaybackStop  = "playback_stop"
 )
 
+// Watch statuses for one activity row. A row is one watch, never a start/stop
+// pair: in_progress while the sampler still sees the session, ended once the
+// session closed with observed seconds attached, and unknown for a historical
+// activity-log play with no observed session (no duration is ever invented).
+const (
+	WatchInProgress = "in_progress"
+	WatchEnded      = "ended"
+	WatchUnknown    = "unknown"
+)
+
 // Coverage values from docs/api-contract.md.
 const (
 	HistoryObservedRange  = "observed_range"
@@ -71,23 +81,40 @@ type Play struct {
 	// ObservedSeconds is set only for live plays; historical plays never carry
 	// an observed duration.
 	ObservedSeconds *int64
+	// EndedAt, Active, MaxPositionTicks and RuntimeTicks describe the live
+	// session behind a live play. They let an activity row merge the matched
+	// session's watch (still playing, finished, how far it got) onto the
+	// activity-log start instead of showing start and stop as two rows.
+	EndedAt          *time.Time
+	Active           bool
+	MaxPositionTicks int64
+	RuntimeTicks     int64
 }
 
-// ActivityRow is one chronological row for /activity. Starts and stops from the
-// activity log are included; live rows are starts only.
+// ActivityRow is one watch in a chronological feed: one row per play, never a
+// start/stop pair. OccurredAt is when the watch began. DurationSeconds is the
+// sampler's credited seconds for the matched live session, or nil when the
+// watch has no observed session (historical activity-log rows). RuntimeSeconds
+// and FurthestPositionSeconds come from the catalog runtime and the session's
+// furthest sampled position, so the client can tell a finished watch from a
+// partial one without inferring anything from start/stop row pairs.
 type ActivityRow struct {
-	ID              string
-	Type            string
-	UserID          string
-	UserName        string
-	ItemID          string
-	ItemName        string
-	ItemType        string
-	SeriesName      string
-	SeriesID        string
-	OccurredAt      time.Time
-	DurationSeconds *int64
-	Source          string
+	ID                      string
+	Type                    string
+	UserID                  string
+	UserName                string
+	ItemID                  string
+	ItemName                string
+	ItemType                string
+	SeriesName              string
+	SeriesID                string
+	OccurredAt              time.Time
+	DurationSeconds         *int64
+	Source                  string
+	Status                  string
+	EndedAt                 *time.Time
+	RuntimeSeconds          *int64
+	FurthestPositionSeconds *int64
 }
 
 // UserPlays is one podium row before watch time is attached.

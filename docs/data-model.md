@@ -74,7 +74,10 @@ Indexes: `(library_id, type)`, `(video_codec, width, height)`, `(type)`.
 Indexes: `(occurred_at)`, `(user_id, occurred_at)`, `(item_id, occurred_at)`.
 
 Do not parse the localized `Name` field. `type` retains the Jellyfin event type.
-Playback start/stop rows are kept separate; never infer duration by pairing them.
+Playback start/stop rows are kept separate in this raw table; never infer
+duration by pairing them. Activity feeds surface one row per watch (the start,
+with any matched observed session's watch merged onto it) and never surface
+stop rows.
 
 ### `observed_sessions`
 

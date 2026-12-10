@@ -51,6 +51,13 @@ export type ActivityEntry = {
   occurred_at: string
   duration_seconds: number | null
   source: 'activity_log' | 'live'
+  // One row per watch: still playing, ended with observed seconds, or unknown
+  // (historical play with no observed session). Runtime/furthest position let
+  // the feed say "finished" vs "watched part of it" from sampler evidence.
+  status: 'in_progress' | 'ended' | 'unknown'
+  ended_at: string | null
+  runtime_seconds: number | null
+  furthest_position_seconds: number | null
 }
 
 export type OverviewResponse = {

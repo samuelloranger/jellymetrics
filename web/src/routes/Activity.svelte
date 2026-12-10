@@ -81,12 +81,12 @@
 
 <div class="flex flex-col gap-3 md:mt-1 md:flex-row md:items-center md:justify-between">
   <RangeSwitch value={range} onchange={changeRange} />
-  <p class="text-[12px] text-faint">Newest first · stops are listed, durations only for live rows</p>
+  <p class="text-[12px] text-faint">Newest first · in-progress watches show their start time</p>
 </div>
 
 {#if status === 'loading'}
   <div class="mt-4">
-    <PageState kind="loading" title="Loading activity" body="Reading the latest playback events." />
+    <PageState kind="loading" title="Loading activity" body="Reading the latest watches." />
   </div>
 {:else if status === 'error'}
   <div class="mt-4">
@@ -95,10 +95,10 @@
 {:else}
   <div class="mt-4 space-y-[14px]">
     <Panel
-      title="Playback events"
-      description="Starts and stops from the Jellyfin activity log and live samples. Historical rows never carry duration."
+      title="Watches"
+      description="One row per watch: still playing, finished, or partial when watch time was observed. Older plays show no duration."
     >
-      <ActivityList {items} showSource />
+      <ActivityList {items} />
       <CoverageNote {coverage} />
 
       {#if cursor}
@@ -109,7 +109,7 @@
             disabled={loadingMore}
             onclick={() => void loadMore()}
           >
-            {loadingMore ? 'Loading…' : 'Load older events'}
+            {loadingMore ? 'Loading…' : 'Load older watches'}
           </button>
         </div>
       {/if}

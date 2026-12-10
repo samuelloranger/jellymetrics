@@ -32,7 +32,7 @@ export const ROUTES: readonly RouteDef[] = [
     path: '/activity',
     label: 'Activity',
     title: 'Activity',
-    subtitle: 'Playback starts and stops, newest first.',
+    subtitle: 'Who watched what, newest first.',
     shell: true,
   },
   {

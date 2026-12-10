@@ -39,8 +39,9 @@ Question: **how much watching happened, and who is driving it?**
 - Podium: rank by plays, observed watch time as secondary text.
 - Quality count with a read-only “Review” link.
 - Peak hours summary plus compact heatmap.
-- Recent activity: cover art, title, user, local time, duration only when
-  observed.
+- Recent activity: cover art, title, one natural line per watch (still
+  watching, finished, part watched, or played for historical rows), start
+  time, and observed seconds only when recorded.
 - Empty state explains that tracking starts after setup; historical plays still
   show when imported.
 
@@ -48,13 +49,19 @@ Question: **how much watching happened, and who is driving it?**
 
 Question: **what played, when, and by whom?**
 
-- Chronological rows whose thumbnail is the show poster for episodes and the
-  title portrait for movies, item name, series name, then a meta line of
-  `user · episode started` on the left and the local time right-aligned, so the
-  verb never wraps away from its type. Duration appears only for observed live
-  rows; live rows prefix the time with `live ·`.
+- One row per watch (never a start/stop pair) whose thumbnail is the show
+  poster for episodes and the title portrait for movies, item name, series
+  name, then one natural sentence — `Alice is watching the episode`,
+  `Alice finished the episode`, `Alice watched part of the episode`, or
+  `Alice played the episode` for historical rows — with the watch's start
+  time right-aligned (`since …` while still playing) so the verb never wraps
+  away from its type. The right column carries the observed seconds watched
+  in that sitting (`12 min in` while playing).
 - Filters: range, user, item type. Cursor pagination.
-- Historical rows always show `—` for duration, never an inferred duration.
+- A watch reads "finished" only when sampler evidence covers nearly all of
+  the runtime (credited seconds ≥95%, or furthest position ≥95% with ≥80%
+  credited); a seek to the end never counts. Historical rows always show `—`
+  for duration, never an inferred duration.
 - Empty state distinguishes no plays in range from tracking not started.
 
 ## Insights `/insights`
