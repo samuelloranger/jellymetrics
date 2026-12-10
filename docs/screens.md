@@ -53,10 +53,10 @@ Question: **what played, when, and by whom?**
   poster for episodes and the title portrait for movies, item name, series
   name, then one natural sentence — `Alice is watching the episode`,
   `Alice finished the episode`, `Alice watched part of the episode`, or
-  `Alice played the episode` for historical rows — with the watch's start
-  time right-aligned (`since …` while still playing) so the verb never wraps
-  away from its type. The right column carries the observed seconds watched
-  in that sitting (`12 min in` while playing).
+  `Alice played the episode` for historical rows. The right-hand column is
+  one stacked, right-aligned block: the observed seconds watched in that
+  sitting (`12 min in` while playing) above the watch's start time
+  (`since …` while still playing).
 - Filters: range, user, item type. Cursor pagination.
 - A watch reads "finished" only when sampler evidence covers nearly all of
   the runtime: furthest position ≥95% with ≥80% credited, or — for imported
