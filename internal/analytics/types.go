@@ -177,7 +177,18 @@ type PodiumEntry struct {
 	ObservedWatchSeconds *int64
 }
 
-// Overview is the /overview payload before JSON encoding.
+// PeriodMetrics is one window's headline numbers, used for the
+// previous-period comparison on /overview. From/To bound that window.
+type PeriodMetrics struct {
+	Plays                int
+	ObservedWatchSeconds int64
+	ActiveViewers        int
+	From                 time.Time
+	To                   time.Time
+}
+
+// Overview is the /overview payload before JSON encoding. Previous is nil
+// for an all-time window, which has no equal-length period before it.
 type Overview struct {
 	Range                string
 	GeneratedAt          time.Time
@@ -186,9 +197,32 @@ type Overview struct {
 	Plays                int
 	ObservedWatchSeconds int64
 	ActiveViewers        int
+	Previous             *PeriodMetrics
 	Podium               []PodiumEntry
 	RecentActivity       []ActivityRow
 	QualityOpenCount     int
+}
+
+// TitlePlays is one row of the most-watched leaderboard: episodes grouped by
+// their series (ID is the series id, which is also the poster target) and
+// everything else by the item itself. ObservedWatchSeconds is nil when watch
+// time is not tracked for the range; plays still cover imported history.
+type TitlePlays struct {
+	ID                   string
+	Name                 string
+	SeriesID             string
+	ItemType             string
+	Plays                int
+	UniqueViewers        int
+	ObservedWatchSeconds *int64
+}
+
+// TopTitlesReport is the /top-titles payload.
+type TopTitlesReport struct {
+	Range      string
+	Titles     []TitlePlays
+	TotalPlays int
+	Coverage   Coverage
 }
 
 // Podium is the /podium payload.

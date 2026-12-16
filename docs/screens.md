@@ -28,9 +28,13 @@ content. Every block owns loading, empty, zero, partial, stale, and error states
 
 Question: **how much watching happened, and who is driving it?**
 
-- Range control: 7d / 30d / 90d.
+- Range control: 7d / 30d / 90d / 12m / all-time presets plus a custom
+  from–to span.
 - Freshness stamp and coverage labels.
-- KPI strip: observed watch time, plays, active viewers.
+- KPI strip: observed watch time, plays, active viewers. Each KPI caption
+  carries its change against the previous equal-length period when one
+  exists (never for all-time; watch time only when the previous period has
+  observed seconds of its own).
 - Watching now: one row per session the sampler still sees (last sample within
   60 s), with the show poster, title and show/episode code, user · device ·
   direct play or transcode, a position bar, and time left. A paused session
@@ -71,6 +75,10 @@ Question: **what played, when, and by whom?**
 Question: **who watches most, when does the house watch, and what does it cost to serve?**
 
 - Podium ranked by observed watch time; every row links to that user's page.
+- Most watched: top titles ranked by plays (episodes grouped by series,
+  movies by title), each with poster, plays, unique viewers, and observed
+  watch time when tracked. Plays rank first because they cover the imported
+  history; the panel says observed seconds only exist since tracking began.
 - Peak-hours weekday-by-hour heatmap with a text summary of the peak.
 - Coverage-aware watch-time chart or breakdown.
 - Genre mix: plays per genre, ranked; a title with several genres counts in
@@ -85,7 +93,7 @@ Question: **who watches most, when does the house watch, and what does it cost t
 
 Question: **what does this person watch, on what, and when?**
 
-- Heading is the person's name; range control 7d / 30d / 90d.
+- Heading is the person's name; range control as on Overview (presets plus custom).
 - Metrics: plays, observed watch time, active days, last watched.
 - Top shows (grouped by parent series, movies by title), genres, devices, and
   playback methods, each ranked and bar-labelled with real counts. Plays whose

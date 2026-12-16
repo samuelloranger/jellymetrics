@@ -1,7 +1,14 @@
 // DTOs from docs/api-contract.md. snake_case is intentional: these mirror the
 // wire format exactly, so no browser-side mapping layer can drift from it.
 
-export type Range = '7d' | '30d' | '90d'
+export type Range = '7d' | '30d' | '90d' | '12m' | 'all'
+
+// A report window is either a preset or an explicit pair of local dates
+// (YYYY-MM-DD). Custom windows travel as from/to RFC3339 instants; see
+// lib/range.ts for the conversion.
+export type RangeSelection =
+  | { kind: 'preset'; range: Range }
+  | { kind: 'custom'; from: string; to: string }
 
 export type SetupStatus = {
   setup_required: boolean
@@ -74,6 +81,14 @@ export type OverviewResponse = {
     plays: number
     observed_watch_seconds: number
     active_viewers: number
+    // Previous equal-length window; null for all-time, which has none.
+    previous: {
+      plays: number
+      observed_watch_seconds: number
+      active_viewers: number
+      from: string
+      to: string
+    } | null
   }
   podium: PodiumEntry[]
   recent_activity: ActivityEntry[]
@@ -131,6 +146,25 @@ export type PlaybackUserEntry = {
   user_name: string
   transcoded_seconds: number
   observed_watch_seconds: number
+}
+
+export type TitleEntry = {
+  // Group key and poster target: the series id for episodes grouped by
+  // their show, the item id for movies.
+  id: string
+  name: string
+  series_id: string
+  item_type: string
+  plays: number
+  unique_viewers: number
+  observed_watch_seconds: number | null
+}
+
+export type TopTitlesResponse = {
+  range: string
+  titles: TitleEntry[]
+  total_plays: number
+  coverage: Coverage
 }
 
 export type PlaybackResponse = {

@@ -10,7 +10,7 @@ import (
 	_ "time/tzdata" // the distroless image has no zoneinfo; LoadLocation must work
 )
 
-// ErrInvalidRange is returned for a range outside 7d/30d/90d.
+// ErrInvalidRange is returned for a range outside 7d/30d/90d/12m/all.
 var ErrInvalidRange = errors.New("invalid range")
 
 // ErrInvalidCursor is returned for a cursor this service did not issue.
@@ -26,10 +26,19 @@ const (
 	Range7d  Range = "7d"
 	Range30d Range = "30d"
 	Range90d Range = "90d"
+	Range12m Range = "12m"
+	RangeAll Range = "all"
+
+	// RangeCustom is the label echoed for an explicit from/to window. It is
+	// never a valid ?range= value; custom windows arrive as from/to instead.
+	RangeCustom Range = "custom"
 
 	// DefaultRange is what the API uses when the query parameter is absent.
 	DefaultRange = Range7d
 )
+
+// Epoch is the floor for an all-time window when no older bound is known.
+var Epoch = time.Unix(0, 0).UTC()
 
 // ParseRange validates a range query value. An empty value selects the default.
 func ParseRange(raw string) (Range, error) {
@@ -42,14 +51,22 @@ func ParseRange(raw string) (Range, error) {
 		return Range30d, nil
 	case string(Range90d):
 		return Range90d, nil
+	case string(Range12m):
+		return Range12m, nil
+	case string(RangeAll):
+		return RangeAll, nil
 	default:
 		return "", fmt.Errorf("%w: %q", ErrInvalidRange, raw)
 	}
 }
 
-// Days returns the range length in whole days.
+// Days returns the range length in whole days. 12m is calendar-based (see
+// Window) and all has no fixed length; both report an approximate day count
+// here only for callers that need a rough figure.
 func (r Range) Days() int {
 	switch r {
+	case Range12m:
+		return 365
 	case Range90d:
 		return 90
 	case Range30d:
@@ -65,10 +82,74 @@ type Window struct {
 	To   time.Time
 }
 
-// Window evaluates the range at now, in UTC.
+// Window evaluates the range at now, in UTC. The all range starts at Epoch;
+// ResolveRangeWindow replaces that bound with the oldest known history when
+// the caller has one.
 func (r Range) Window(now time.Time) Window {
 	to := now.UTC()
-	return Window{From: to.AddDate(0, 0, -r.Days()), To: to}
+	switch r {
+	case Range12m:
+		return Window{From: to.AddDate(0, -12, 0), To: to}
+	case RangeAll:
+		return Window{From: Epoch, To: to}
+	default:
+		return Window{From: to.AddDate(0, 0, -r.Days()), To: to}
+	}
+}
+
+// RangeRequest selects a report window: either a preset range or an explicit
+// from/to pair of RFC3339 timestamps. When either bound is set the pair wins
+// over the preset and both bounds are required.
+type RangeRequest struct {
+	Range string
+	From  string
+	To    string
+}
+
+// ResolveRangeWindow evaluates a RangeRequest at now. floor, when non-zero,
+// is the oldest bound an all-time window may claim (oldest imported entry or
+// tracking start); a zero floor leaves all-time starting at Epoch. The
+// returned label is the preset name, or "custom" for an explicit pair.
+func ResolveRangeWindow(req RangeRequest, now, floor time.Time) (Window, string, error) {
+	now = now.UTC()
+	if req.From != "" || req.To != "" {
+		if req.From == "" || req.To == "" {
+			return Window{}, "", fmt.Errorf("%w: from and to must be given together", ErrInvalidWindow)
+		}
+		from, err := time.Parse(time.RFC3339, req.From)
+		if err != nil {
+			return Window{}, "", fmt.Errorf("%w: from must be an RFC3339 timestamp", ErrInvalidWindow)
+		}
+		to, err := time.Parse(time.RFC3339, req.To)
+		if err != nil {
+			return Window{}, "", fmt.Errorf("%w: to must be an RFC3339 timestamp", ErrInvalidWindow)
+		}
+		window := Window{From: from.UTC(), To: to.UTC()}
+		if !window.From.Before(window.To) {
+			return Window{}, "", fmt.Errorf("%w: from must be before to", ErrInvalidWindow)
+		}
+		return window, string(RangeCustom), nil
+	}
+	rng, err := ParseRange(req.Range)
+	if err != nil {
+		return Window{}, "", err
+	}
+	window := rng.Window(now)
+	if rng == RangeAll && !floor.IsZero() {
+		window.From = floor.UTC()
+	}
+	return window, string(rng), nil
+}
+
+// Previous returns the equal-length window immediately before this one, for
+// period-over-period deltas. An all-time window (starting at Epoch) has no
+// previous period and reports false.
+func (w Window) Previous() (Window, bool) {
+	if w.From.Equal(Epoch) || !w.From.Before(w.To) {
+		return Window{}, false
+	}
+	duration := w.To.Sub(w.From)
+	return Window{From: w.From.Add(-duration), To: w.From}, true
 }
 
 // DefaultActivityWindow is the window /activity uses when no bounds are given.

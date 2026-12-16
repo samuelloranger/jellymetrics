@@ -217,5 +217,32 @@ export function coverageRange(coverage: Coverage | undefined): string {
 }
 
 export function rangeLabel(range: string): string {
-  return range === '7d' ? 'Last 7 days' : range === '30d' ? 'Last 30 days' : 'Last 90 days'
+  switch (range) {
+    case '7d':
+      return 'Last 7 days'
+    case '30d':
+      return 'Last 30 days'
+    case '90d':
+      return 'Last 90 days'
+    case '12m':
+      return 'Last 12 months'
+    case 'all':
+      return 'All time'
+    case 'custom':
+      return 'Custom range'
+    default:
+      return 'Last 7 days'
+  }
+}
+
+/**
+ * Period-over-period caption: "+12 vs previous period", "same as previous
+ * period". Null when there is no previous window to compare against.
+ */
+export function deltaCaption(current: number, previous: number | null | undefined): string | null {
+  if (previous === null || previous === undefined) return null
+  const delta = current - previous
+  if (delta === 0) return 'same as previous period'
+  const sign = delta > 0 ? '+' : '−'
+  return `${sign}${formatCount(Math.abs(delta))} vs previous period`
 }

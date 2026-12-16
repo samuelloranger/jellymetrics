@@ -17,13 +17,14 @@ import (
 
 // ReportsService is the range-scoped read surface the Wave 2 routes need.
 type ReportsService interface {
-	Overview(ctx context.Context, rangeParam string) (analytics.Overview, error)
+	Overview(ctx context.Context, req analytics.RangeRequest) (analytics.Overview, error)
 	Activity(ctx context.Context, query analytics.ActivityQuery) (analytics.ActivityPage, error)
-	Podium(ctx context.Context, rangeParam string) (analytics.Podium, error)
-	PeakHours(ctx context.Context, rangeParam string) (analytics.PeakHoursReport, error)
-	Genres(ctx context.Context, rangeParam string) (analytics.GenresReport, error)
-	Playback(ctx context.Context, rangeParam string) (analytics.PlaybackReport, error)
-	UserDetail(ctx context.Context, userID, rangeParam string) (analytics.UserDetail, error)
+	Podium(ctx context.Context, req analytics.RangeRequest) (analytics.Podium, error)
+	PeakHours(ctx context.Context, req analytics.RangeRequest) (analytics.PeakHoursReport, error)
+	Genres(ctx context.Context, req analytics.RangeRequest) (analytics.GenresReport, error)
+	Playback(ctx context.Context, req analytics.RangeRequest) (analytics.PlaybackReport, error)
+	TopTitles(ctx context.Context, req analytics.RangeRequest) (analytics.TopTitlesReport, error)
+	UserDetail(ctx context.Context, userID string, req analytics.RangeRequest) (analytics.UserDetail, error)
 	Live(ctx context.Context) (analytics.LiveReport, error)
 	HistoryStatus(ctx context.Context) (analytics.HistoryStatus, error)
 	Catalog(ctx context.Context) (analytics.CatalogView, error)
@@ -67,9 +68,19 @@ type freshnessDTO struct {
 }
 
 type overviewMetricsDTO struct {
-	Plays                int   `json:"plays"`
-	ObservedWatchSeconds int64 `json:"observed_watch_seconds"`
-	ActiveViewers        int   `json:"active_viewers"`
+	Plays                int               `json:"plays"`
+	ObservedWatchSeconds int64             `json:"observed_watch_seconds"`
+	ActiveViewers        int               `json:"active_viewers"`
+	Previous             *periodMetricsDTO `json:"previous"`
+}
+
+// periodMetricsDTO is the previous equal-length window's headline numbers.
+type periodMetricsDTO struct {
+	Plays                int    `json:"plays"`
+	ObservedWatchSeconds int64  `json:"observed_watch_seconds"`
+	ActiveViewers        int    `json:"active_viewers"`
+	From                 string `json:"from"`
+	To                   string `json:"to"`
 }
 
 type podiumEntryDTO struct {
@@ -220,7 +231,7 @@ func (h *handlers) overview(w http.ResponseWriter, r *http.Request) {
 		h.writeNotConfigured(w, "overview")
 		return
 	}
-	view, err := h.deps.Reports.Overview(r.Context(), r.URL.Query().Get("range"))
+	view, err := h.deps.Reports.Overview(r.Context(), rangeRequestFrom(r))
 	if err != nil {
 		h.writeReportsError(w, "overview", err)
 		return
@@ -234,6 +245,7 @@ func (h *handlers) overview(w http.ResponseWriter, r *http.Request) {
 			Plays:                view.Plays,
 			ObservedWatchSeconds: view.ObservedWatchSeconds,
 			ActiveViewers:        view.ActiveViewers,
+			Previous:             periodMetricsToDTO(view.Previous),
 		},
 		Podium:         podiumEntriesToDTO(view.Podium),
 		RecentActivity: activityRowsToDTO(view.RecentActivity),
@@ -281,7 +293,7 @@ func (h *handlers) podium(w http.ResponseWriter, r *http.Request) {
 		h.writeNotConfigured(w, "podium")
 		return
 	}
-	view, err := h.deps.Reports.Podium(r.Context(), r.URL.Query().Get("range"))
+	view, err := h.deps.Reports.Podium(r.Context(), rangeRequestFrom(r))
 	if err != nil {
 		h.writeReportsError(w, "podium", err)
 		return
@@ -303,7 +315,7 @@ func (h *handlers) peakHours(w http.ResponseWriter, r *http.Request) {
 		h.writeNotConfigured(w, "peak_hours")
 		return
 	}
-	view, err := h.deps.Reports.PeakHours(r.Context(), r.URL.Query().Get("range"))
+	view, err := h.deps.Reports.PeakHours(r.Context(), rangeRequestFrom(r))
 	if err != nil {
 		h.writeReportsError(w, "peak_hours", err)
 		return
@@ -480,12 +492,36 @@ func (h *handlers) historyStatus(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// rangeRequestFrom reads ?range= plus the optional ?from=&to= pair that
+// overrides the preset with a custom window.
+func rangeRequestFrom(r *http.Request) analytics.RangeRequest {
+	query := r.URL.Query()
+	return analytics.RangeRequest{
+		Range: query.Get("range"),
+		From:  query.Get("from"),
+		To:    query.Get("to"),
+	}
+}
+
+func periodMetricsToDTO(previous *analytics.PeriodMetrics) *periodMetricsDTO {
+	if previous == nil {
+		return nil
+	}
+	return &periodMetricsDTO{
+		Plays:                previous.Plays,
+		ObservedWatchSeconds: previous.ObservedWatchSeconds,
+		ActiveViewers:        previous.ActiveViewers,
+		From:                 formatTimestamp(previous.From),
+		To:                   formatTimestamp(previous.To),
+	}
+}
+
 // writeReportsError maps analytics sentinels to the contract's error shape.
 func (h *handlers) writeReportsError(w http.ResponseWriter, operation string, err error) {
 	switch {
 	case errors.Is(err, analytics.ErrInvalidRange):
 		writeError(w, http.StatusBadRequest, "invalid_range",
-			"The range must be one of 7d, 30d, or 90d.", nil)
+			"The range must be one of 7d, 30d, 90d, 12m, or all, or a valid from/to pair.", nil)
 	case errors.Is(err, analytics.ErrInvalidCursor):
 		writeError(w, http.StatusBadRequest, "invalid_cursor",
 			"The cursor is not valid.", nil)

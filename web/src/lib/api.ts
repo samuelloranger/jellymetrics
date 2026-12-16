@@ -11,15 +11,17 @@ import type {
   PodiumResponse,
   QualityExclusion,
   QualityResponse,
-  Range,
+  RangeSelection,
   SettingsResponse,
   SetupRequest,
   SetupResponse,
   SetupStatus,
   SyncResponse,
   SyncStatus,
+  TopTitlesResponse,
   UserDetailResponse,
 } from './types'
+import { selectionParams } from './range'
 
 const API_ROOT = '/api/v1'
 
@@ -97,16 +99,25 @@ export const api = {
   submitSetup: (input: SetupRequest) =>
     request<SetupResponse>(`${API_ROOT}/setup`, { method: 'POST', body: JSON.stringify(input) }),
 
-  overview: (range: Range) => request<OverviewResponse>(`${API_ROOT}/overview${query({ range })}`),
+  overview: (selection: RangeSelection) =>
+    request<OverviewResponse>(`${API_ROOT}/overview${query(selectionParams(selection))}`),
   activity: (params: { from?: string; to?: string; cursor?: string } = {}) =>
     request<ActivityResponse>(`${API_ROOT}/activity${query(params)}`),
-  podium: (range: Range) => request<PodiumResponse>(`${API_ROOT}/podium${query({ range })}`),
-  peakHours: (range: Range) => request<PeakHoursResponse>(`${API_ROOT}/peak-hours${query({ range })}`),
-  genres: (range: Range) => request<GenreResponse>(`${API_ROOT}/genres${query({ range })}`),
-  playback: (range: Range) => request<PlaybackResponse>(`${API_ROOT}/playback${query({ range })}`),
+  podium: (selection: RangeSelection) =>
+    request<PodiumResponse>(`${API_ROOT}/podium${query(selectionParams(selection))}`),
+  peakHours: (selection: RangeSelection) =>
+    request<PeakHoursResponse>(`${API_ROOT}/peak-hours${query(selectionParams(selection))}`),
+  genres: (selection: RangeSelection) =>
+    request<GenreResponse>(`${API_ROOT}/genres${query(selectionParams(selection))}`),
+  playback: (selection: RangeSelection) =>
+    request<PlaybackResponse>(`${API_ROOT}/playback${query(selectionParams(selection))}`),
+  topTitles: (selection: RangeSelection) =>
+    request<TopTitlesResponse>(`${API_ROOT}/top-titles${query(selectionParams(selection))}`),
   live: () => request<LiveResponse>(`${API_ROOT}/live`),
-  userDetail: (userId: string, range: Range) =>
-    request<UserDetailResponse>(`${API_ROOT}/users/${encodeURIComponent(userId)}${query({ range })}`),
+  userDetail: (userId: string, selection: RangeSelection) =>
+    request<UserDetailResponse>(
+      `${API_ROOT}/users/${encodeURIComponent(userId)}${query(selectionParams(selection))}`,
+    ),
   catalog: () => request<CatalogResponse>(`${API_ROOT}/catalog`),
   quality: (cursor?: string) => request<QualityResponse>(`${API_ROOT}/quality${query({ cursor })}`),
   excludeQuality: (itemId: string) =>

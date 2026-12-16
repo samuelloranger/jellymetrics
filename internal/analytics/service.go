@@ -32,15 +32,31 @@ func (s *Service) now() time.Time {
 	return time.Now().UTC()
 }
 
-// Overview answers "how much watching happened, and who is driving it?".
-func (s *Service) Overview(ctx context.Context, rangeParam string) (Overview, error) {
-	rng, err := ParseRange(rangeParam)
-	if err != nil {
-		return Overview{}, err
-	}
+// resolveWindow loads the persisted context once and evaluates the request
+// against it. The all-time floor is the oldest imported entry when history
+// bounds exist, else the tracking start, else Epoch.
+func (s *Service) resolveWindow(ctx context.Context, req RangeRequest) (Window, string, contextInfo, time.Time, error) {
 	now := s.now()
-	window := rng.Window(now)
 	info, err := s.loadContext(ctx)
+	if err != nil {
+		return Window{}, "", contextInfo{}, now, err
+	}
+	floor := Epoch
+	if info.state.OldestEntryAt != nil {
+		floor = *info.state.OldestEntryAt
+	} else if info.trackingStarted != nil {
+		floor = *info.trackingStarted
+	}
+	window, label, err := ResolveRangeWindow(req, now, floor)
+	if err != nil {
+		return Window{}, "", info, now, err
+	}
+	return window, label, info, now, nil
+}
+
+// Overview answers "how much watching happened, and who is driving it?".
+func (s *Service) Overview(ctx context.Context, req RangeRequest) (Overview, error) {
+	window, label, info, now, err := s.resolveWindow(ctx, req)
 	if err != nil {
 		return Overview{}, err
 	}
@@ -79,17 +95,53 @@ func (s *Service) Overview(ctx context.Context, rangeParam string) (Overview, er
 		return Overview{}, fmt.Errorf("analytics: overview quality count: %w", err)
 	}
 
+	// Previous-period comparison: the equal-length window immediately before
+	// this one, over the same three headline numbers. All-time has none.
+	var previous *PeriodMetrics
+	if label != string(RangeAll) {
+		if prevWindow, ok := window.Previous(); ok {
+			previous, err = s.periodMetrics(ctx, prevWindow)
+			if err != nil {
+				return Overview{}, err
+			}
+		}
+	}
+
 	return Overview{
-		Range:                string(rng),
+		Range:                label,
 		GeneratedAt:          now,
 		Freshness:            info.freshness(),
 		Coverage:             coverage,
 		Plays:                len(plays),
 		ObservedWatchSeconds: watched,
 		ActiveViewers:        viewers,
+		Previous:             previous,
 		Podium:               podiumEntries(withZeroPlayUsers(counts, users), watchedByUser, coverage.WatchTimeStatus, overviewPodiumLimit),
 		RecentActivity:       recent,
 		QualityOpenCount:     openQuality,
+	}, nil
+}
+
+// periodMetrics reads the three headline numbers for one window.
+func (s *Service) periodMetrics(ctx context.Context, window Window) (*PeriodMetrics, error) {
+	plays, err := s.store.PlaysInRange(ctx, window.From, window.To)
+	if err != nil {
+		return nil, fmt.Errorf("analytics: previous period plays: %w", err)
+	}
+	watched, err := s.store.WatchedSecondsInRange(ctx, window.From, window.To)
+	if err != nil {
+		return nil, fmt.Errorf("analytics: previous period watch time: %w", err)
+	}
+	viewers, err := s.store.CountActiveViewers(ctx, window.From, window.To)
+	if err != nil {
+		return nil, fmt.Errorf("analytics: previous period viewers: %w", err)
+	}
+	return &PeriodMetrics{
+		Plays:                len(plays),
+		ObservedWatchSeconds: watched,
+		ActiveViewers:        viewers,
+		From:                 window.From,
+		To:                   window.To,
 	}, nil
 }
 
@@ -102,14 +154,8 @@ const (
 
 // Podium ranks users by play count. Observed watch time is secondary context
 // and stays nil when watch time is not tracked for the range.
-func (s *Service) Podium(ctx context.Context, rangeParam string) (Podium, error) {
-	rng, err := ParseRange(rangeParam)
-	if err != nil {
-		return Podium{}, err
-	}
-	now := s.now()
-	window := rng.Window(now)
-	info, err := s.loadContext(ctx)
+func (s *Service) Podium(ctx context.Context, req RangeRequest) (Podium, error) {
+	window, label, info, now, err := s.resolveWindow(ctx, req)
 	if err != nil {
 		return Podium{}, err
 	}
@@ -127,7 +173,7 @@ func (s *Service) Podium(ctx context.Context, rangeParam string) (Podium, error)
 		return Podium{}, fmt.Errorf("analytics: podium watch time: %w", err)
 	}
 	return Podium{
-		Range:    string(rng),
+		Range:    label,
 		Entries:  podiumEntries(withZeroPlayUsers(counts, users), watchedByUser, coverage.WatchTimeStatus, fullPodiumLimit),
 		Coverage: coverage,
 	}, nil
@@ -199,14 +245,8 @@ func podiumEntries(counts []UserPlays, watchedByUser map[string]int64, watchStat
 }
 
 // PeakHours buckets deduplicated play starts by local weekday and hour.
-func (s *Service) PeakHours(ctx context.Context, rangeParam string) (PeakHoursReport, error) {
-	rng, err := ParseRange(rangeParam)
-	if err != nil {
-		return PeakHoursReport{}, err
-	}
-	now := s.now()
-	window := rng.Window(now)
-	info, err := s.loadContext(ctx)
+func (s *Service) PeakHours(ctx context.Context, req RangeRequest) (PeakHoursReport, error) {
+	window, label, info, now, err := s.resolveWindow(ctx, req)
 	if err != nil {
 		return PeakHoursReport{}, err
 	}
@@ -218,7 +258,7 @@ func (s *Service) PeakHours(ctx context.Context, rangeParam string) (PeakHoursRe
 		cells = PeakCells(nil, info.location)
 	}
 	return PeakHoursReport{
-		Range:    string(rng),
+		Range:    label,
 		Timezone: info.timezoneName,
 		Cells:    cells,
 		Peak:     PeakOf(cells),

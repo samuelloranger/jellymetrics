@@ -2,18 +2,17 @@
   import { onMount } from 'svelte'
   import { api } from '$lib/api'
   import { describeError } from '$lib/errors'
-  import type { ActivityEntry, Coverage, Range } from '$lib/types'
+  import type { ActivityEntry, Coverage, RangeSelection } from '$lib/types'
+  import { presetSelection, sameSelection, selectionBounds } from '$lib/range'
   import Panel from '$components/Panel.svelte'
   import PageState from '$components/PageState.svelte'
   import ActivityList from '$components/ActivityList.svelte'
   import CoverageNote from '$components/CoverageNote.svelte'
   import RangeSwitch from '$components/RangeSwitch.svelte'
 
-  // The activity route takes absolute bounds, so the range control becomes a
-  // from/to pair. "All" keeps the server's default window.
-  const DAYS: Record<Range, number> = { '7d': 7, '30d': 30, '90d': 90 }
-
-  let range = $state<Range>('30d')
+  // The activity route takes absolute bounds, so the selection becomes a
+  // from/to pair (see selectionBounds in lib/range.ts).
+  let range = $state<RangeSelection>(presetSelection('30d'))
   let status = $state<'loading' | 'ready' | 'error'>('loading')
   let items = $state<ActivityEntry[]>([])
   let coverage = $state<Coverage | undefined>(undefined)
@@ -22,10 +21,8 @@
   let loadingMore = $state(false)
   let requestId = 0
 
-  function bounds(forRange: Range): { from: string; to: string } {
-    const to = new Date()
-    const from = new Date(to.getTime() - DAYS[forRange] * 24 * 60 * 60 * 1000)
-    return { from: from.toISOString(), to: to.toISOString() }
+  function bounds(selection: RangeSelection): { from: string; to: string } {
+    return selectionBounds(selection)
   }
 
   async function load(): Promise<void> {
@@ -66,8 +63,8 @@
     }
   }
 
-  function changeRange(next: Range): void {
-    if (next === range) return
+  function changeRange(next: RangeSelection): void {
+    if (sameSelection(next, range)) return
     range = next
     void load()
   }

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, api, isApiError } from './api'
+import { presetSelection } from './range'
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -121,9 +122,23 @@ describe('api setup flow', () => {
       }),
     )
 
-    await api.overview('30d')
+    await api.overview(presetSelection('30d'))
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/v1/overview?range=30d')
+  })
+
+  it('sends a custom selection as from/to instants, not a range', async () => {
+    const fetchMock = stubFetch(jsonResponse({ range: 'custom', titles: [], total_plays: 0, coverage: {} }))
+
+    await api.topTitles({ kind: 'custom', from: '2026-11-01', to: '2026-11-30' })
+
+    const url = String(fetchMock.mock.calls[0]?.[0])
+    expect(url.startsWith('/api/v1/top-titles?')).toBe(true)
+    expect(url).not.toContain('range=')
+    const params = new URLSearchParams(url.split('?')[1])
+    expect(params.get('from')).toBe(new Date(2026, 10, 1).toISOString())
+    // The end date is inclusive: `to` is the following local midnight.
+    expect(params.get('to')).toBe(new Date(2026, 11, 1).toISOString())
   })
 })
 

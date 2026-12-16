@@ -9,6 +9,10 @@ A calm, mobile-first Jellyfin analytics app for one private server.
 - Historical play import from the Jellyfin activity log.
 - Live observed watch time from conservative `/Sessions` sampling.
 - Watch podium ranked by observed watch time, with plays as the tie-break.
+- Most-watched titles ranked by plays, with unique viewers and observed
+  watch time as context.
+- Report ranges: 7d / 30d / 90d / 12m / all-time presets or a custom
+  from–to span, with previous-period KPIs on the overview.
 - Peak hours based on playback starts in the configured timezone.
 - Full PWA with private-data-safe caching.
 - LAN/VPN-only access with no app login after one-time setup.
