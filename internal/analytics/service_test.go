@@ -751,22 +751,32 @@ func TestTopTitles(t *testing.T) {
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	store := newServiceTestStore(now)
 	store.plays = []Play{
-		// Episodes of one series from two viewers, one with observed seconds.
-		{ID: "1", UserID: "u1", ItemID: "ep1", ItemName: "Pilot", ItemType: "Episode", SeriesID: "s1", SeriesName: "Example Show", ObservedSeconds: int64Ptr(2700)},
+		// Episodes of one series from two viewers. Note the plays carry no
+		// ObservedSeconds: in the real store a matched live session merges
+		// onto the activity row and the live play is dropped, so seconds
+		// must come from ActivityRowsInRange (store.activity below).
+		{ID: "1", UserID: "u1", ItemID: "ep1", ItemName: "Pilot", ItemType: "Episode", SeriesID: "s1", SeriesName: "Example Show"},
 		{ID: "2", UserID: "u2", ItemID: "ep2", ItemName: "Second", ItemType: "Episode", SeriesID: "s1", SeriesName: "Example Show"},
-		{ID: "3", UserID: "u1", ItemID: "ep3", ItemName: "Third", ItemType: "Episode", SeriesID: "s1", SeriesName: "Example Show", ObservedSeconds: int64Ptr(1800)},
+		{ID: "3", UserID: "u1", ItemID: "ep3", ItemName: "Third", ItemType: "Episode", SeriesID: "s1", SeriesName: "Example Show"},
 		// A movie watched twice by the same viewer: plays 2, viewers 1.
 		{ID: "4", UserID: "u2", ItemID: "m1", ItemName: "Example Film", ItemType: "Movie"},
 		{ID: "5", UserID: "u2", ItemID: "m1", ItemName: "Example Film", ItemType: "Movie"},
 		// Removed from the catalog: counted in the total, never ranked.
 		{ID: "6", UserID: "u1", ItemID: "gone", ItemName: "", ItemType: ""},
+		// Series row not synced: series id but no series name to rank under.
+		{ID: "7", UserID: "u1", ItemID: "ep9", ItemName: "Orphan Episode", ItemType: "Episode", SeriesID: "s2"},
+	}
+	store.activity = []ActivityRow{
+		{ID: "1", UserID: "u1", ItemID: "ep1", ItemName: "Pilot", ItemType: "Episode", SeriesID: "s1", SeriesName: "Example Show", DurationSeconds: int64Ptr(2700)},
+		{ID: "3", UserID: "u1", ItemID: "ep3", ItemName: "Third", ItemType: "Episode", SeriesID: "s1", SeriesName: "Example Show", DurationSeconds: int64Ptr(1800)},
+		{ID: "4", UserID: "u2", ItemID: "m1", ItemName: "Example Film", ItemType: "Movie"},
 	}
 
 	view, err := newTestService(store, now).TopTitles(context.Background(), rangeReq("7d"))
 	if err != nil {
 		t.Fatalf("TopTitles: %v", err)
 	}
-	if view.Range != "7d" || view.TotalPlays != 6 {
+	if view.Range != "7d" || view.TotalPlays != 7 {
 		t.Fatalf("report = %#v", view)
 	}
 	if len(view.Titles) != 2 {
@@ -784,6 +794,22 @@ func TestTopTitles(t *testing.T) {
 	if film.ID != "m1" || film.Name != "Example Film" || film.ItemType != "Movie" ||
 		film.Plays != 2 || film.UniqueViewers != 1 || film.SeriesID != "" {
 		t.Fatalf("film row = %#v", film)
+	}
+}
+
+func TestInvalidRangeRejectedBeforeStorageRead(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	store := newServiceTestStore(now)
+	store.err = errors.New("database down")
+
+	// A client error must surface as itself even when storage would fail:
+	// validation runs before the persisted context is loaded.
+	if _, err := newTestService(store, now).Overview(context.Background(), rangeReq("1y")); !errors.Is(err, ErrInvalidRange) {
+		t.Fatalf("error = %v, want ErrInvalidRange", err)
+	}
+	badPair := RangeRequest{From: "2026-11-01T00:00:00Z"}
+	if _, err := newTestService(store, now).Overview(context.Background(), badPair); !errors.Is(err, ErrInvalidWindow) {
+		t.Fatalf("error = %v, want ErrInvalidWindow", err)
 	}
 }
 

@@ -37,6 +37,9 @@ func (s *Service) now() time.Time {
 // bounds exist, else the tracking start, else Epoch.
 func (s *Service) resolveWindow(ctx context.Context, req RangeRequest) (Window, string, contextInfo, time.Time, error) {
 	now := s.now()
+	if err := ValidateRangeRequest(req); err != nil {
+		return Window{}, "", contextInfo{}, now, err
+	}
 	info, err := s.loadContext(ctx)
 	if err != nil {
 		return Window{}, "", contextInfo{}, now, err

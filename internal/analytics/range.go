@@ -106,6 +106,18 @@ type RangeRequest struct {
 	To    string
 }
 
+// ValidateRangeRequest checks a request without needing `now` or persisted
+// state, so callers can reject malformed input before loading context (a
+// storage failure must never mask a client error as a 500).
+func ValidateRangeRequest(req RangeRequest) error {
+	if req.From != "" || req.To != "" {
+		_, _, err := ResolveRangeWindow(req, Epoch, time.Time{})
+		return err
+	}
+	_, err := ParseRange(req.Range)
+	return err
+}
+
 // ResolveRangeWindow evaluates a RangeRequest at now. floor, when non-zero,
 // is the oldest bound an all-time window may claim (oldest imported entry or
 // tracking start); a zero floor leaves all-time starting at Epoch. The

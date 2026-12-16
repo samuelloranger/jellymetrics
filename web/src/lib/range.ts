@@ -17,7 +17,16 @@ function startOfDay(date: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
   if (!match) return null
   const parsed = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
-  return Number.isNaN(parsed.getTime()) ? null : parsed
+  // Reject rollover dates like 2026-02-30 (which Date silently moves to Mar).
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.getFullYear() !== Number(match[1]) ||
+    parsed.getMonth() !== Number(match[2]) - 1 ||
+    parsed.getDate() !== Number(match[3])
+  ) {
+    return null
+  }
+  return parsed
 }
 
 export function isValidCustom(from: string, to: string): boolean {
@@ -76,8 +85,11 @@ export function selectionBounds(
 
 export function selectionLabel(selection: RangeSelection): string {
   if (selection.kind === 'preset') return rangeLabel(selection.range)
-  const params = selectionParams(selection)
-  const from = params.from ? formatDay(params.from) : selection.from
-  const to = params.to ? formatDay(params.to) : selection.to
+  // Label the days the user picked: the end date is inclusive, unlike the
+  // exclusive `to` instant selectionParams sends.
+  const fromDate = startOfDay(selection.from)
+  const toDate = startOfDay(selection.to)
+  const from = fromDate ? formatDay(fromDate.toISOString()) : selection.from
+  const to = toDate ? formatDay(toDate.toISOString()) : selection.to
   return `${from} – ${to}`
 }

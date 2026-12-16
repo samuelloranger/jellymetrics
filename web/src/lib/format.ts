@@ -239,10 +239,14 @@ export function rangeLabel(range: string): string {
  * Period-over-period caption: "+12 vs previous period", "same as previous
  * period". Null when there is no previous window to compare against.
  */
-export function deltaCaption(current: number, previous: number | null | undefined): string | null {
+export function deltaCaption(
+  current: number,
+  previous: number | null | undefined,
+  format: (value: number) => string = formatCount,
+): string | null {
   if (previous === null || previous === undefined) return null
   const delta = current - previous
   if (delta === 0) return 'same as previous period'
   const sign = delta > 0 ? '+' : '−'
-  return `${sign}${formatCount(Math.abs(delta))} vs previous period`
+  return `${sign}${format(Math.abs(delta))} vs previous period`
 }

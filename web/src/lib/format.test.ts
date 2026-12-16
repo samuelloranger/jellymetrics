@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deltaCaption, isFullWatch, percentOf, rangeLabel, watchPhrase } from './format'
+import { deltaCaption, formatWatchTime, isFullWatch, percentOf, rangeLabel, watchPhrase } from './format'
 import type { ActivityEntry } from './types'
 
 describe('percentOf', () => {
@@ -124,5 +124,7 @@ describe('deltaCaption', () => {
     expect(deltaCaption(7, 7)).toBe('same as previous period')
     expect(deltaCaption(7, null)).toBeNull()
     expect(deltaCaption(7, undefined)).toBeNull()
+    // Watch-time deltas format as durations, not raw seconds.
+    expect(deltaCaption(7200, 3600, formatWatchTime)).toBe('+1 h vs previous period')
   })
 })

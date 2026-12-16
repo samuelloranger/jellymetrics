@@ -288,24 +288,50 @@ func (s *Service) TopTitles(ctx context.Context, req RangeRequest) (TopTitlesRep
 	}
 	coverage := info.coverageAt(window, now)
 
+	// groupOf resolves the leaderboard key for one play or row: episodes
+	// group by series, everything else by item. An episode whose series row
+	// is not synced has a series id but no series name to rank under, so it
+	// is not ranked (it still counts in TotalPlays).
+	groupOf := func(itemID, seriesID, seriesName, itemName, itemType string) (string, string, string, bool) {
+		if seriesID != "" {
+			if seriesName == "" {
+				return "", "", "", false
+			}
+			return seriesID, seriesName, "Series", true
+		}
+		if itemID == "" || itemName == "" {
+			return "", "", "", false
+		}
+		return itemID, itemName, itemType, true
+	}
+
+	// Observed seconds come from the merged activity rows, not the play
+	// list: deduplication keeps the activity-log start and drops the
+	// matched live play, so per-play ObservedSeconds would read zero for
+	// exactly the plays that were tracked. The merged row carries the
+	// session's credited seconds as DurationSeconds.
+	rows, err := s.store.ActivityRowsInRange(ctx, window.From, window.To)
+	if err != nil {
+		return TopTitlesReport{}, fmt.Errorf("analytics: top titles watch rows: %w", err)
+	}
+	secondsByGroup := map[string]int64{}
+	for _, row := range rows {
+		if row.DurationSeconds == nil {
+			continue
+		}
+		if id, _, _, ok := groupOf(row.ItemID, row.SeriesID, row.SeriesName, row.ItemName, row.ItemType); ok {
+			secondsByGroup[id] += *row.DurationSeconds
+		}
+	}
+
 	type group struct {
-		title    TitlePlays
-		viewers  map[string]struct{}
-		observed int64
+		title   TitlePlays
+		viewers map[string]struct{}
 	}
 	groups := map[string]*group{}
 	for _, play := range plays {
-		name := play.ItemName
-		id := play.ItemID
-		itemType := play.ItemType
-		if play.SeriesID != "" {
-			id = play.SeriesID
-			itemType = "Series"
-			if play.SeriesName != "" {
-				name = play.SeriesName
-			}
-		}
-		if id == "" || name == "" {
+		id, name, itemType, ok := groupOf(play.ItemID, play.SeriesID, play.SeriesName, play.ItemName, play.ItemType)
+		if !ok {
 			continue
 		}
 		entry := groups[id]
@@ -320,15 +346,12 @@ func (s *Service) TopTitles(ctx context.Context, req RangeRequest) (TopTitlesRep
 		if play.UserID != "" {
 			entry.viewers[play.UserID] = struct{}{}
 		}
-		if play.ObservedSeconds != nil {
-			entry.observed += *play.ObservedSeconds
-		}
 	}
 	titles := make([]TitlePlays, 0, len(groups))
 	for _, entry := range groups {
 		entry.title.UniqueViewers = len(entry.viewers)
 		if coverage.WatchTimeStatus != WatchNotTracked {
-			observed := entry.observed
+			observed := secondsByGroup[entry.title.ID]
 			entry.title.ObservedWatchSeconds = &observed
 		}
 		titles = append(titles, entry.title)

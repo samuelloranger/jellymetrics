@@ -15,13 +15,20 @@
 
   // Draft custom dates live here until Apply; they seed from the active
   // custom selection, else default to the trailing 30 days.
+  // Local YYYY-MM-DD from local components: toISOString() is UTC and would
+  // seed tomorrow's date in the evening behind UTC.
+  function localDay(date: Date): string {
+    const month = String(date.getMonth() + 1).padStart(2, '0')
+    const day = String(date.getDate()).padStart(2, '0')
+    return `${date.getFullYear()}-${month}-${day}`
+  }
   function daysAgo(days: number): string {
     const date = new Date()
     date.setDate(date.getDate() - days)
-    return date.toISOString().slice(0, 10)
+    return localDay(date)
   }
   function today(): string {
-    return new Date().toISOString().slice(0, 10)
+    return localDay(new Date())
   }
 
   let customOpen = $state(false)

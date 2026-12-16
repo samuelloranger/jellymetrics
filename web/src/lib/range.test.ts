@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { formatDay } from './format'
 import {
   isValidCustom,
   presetSelection,
@@ -42,6 +43,7 @@ describe('isValidCustom', () => {
     expect(isValidCustom('2026-11-30', '2026-11-01')).toBe(false)
     expect(isValidCustom('', '2026-11-01')).toBe(false)
     expect(isValidCustom('2026-13-01', '2026-11-01')).toBe(false)
+    expect(isValidCustom('2026-02-30', '2026-11-01')).toBe(false)
   })
 })
 
@@ -63,6 +65,10 @@ describe('sameSelection and selectionLabel', () => {
   it('labels presets and custom spans readably', () => {
     expect(selectionLabel(presetSelection('12m'))).toBe('Last 12 months')
     expect(selectionLabel(presetSelection('all'))).toBe('All time')
-    expect(selectionLabel({ kind: 'custom', from: '2026-11-01', to: '2026-11-30' })).toContain('–')
+    // The label ends on the picked (inclusive) end date, not the exclusive
+    // following midnight the params send.
+    expect(selectionLabel({ kind: 'custom', from: '2026-11-01', to: '2026-11-30' })).toBe(
+      `${formatDay(new Date(2026, 10, 1).toISOString())} – ${formatDay(new Date(2026, 10, 30).toISOString())}`,
+    )
   })
 })
