@@ -194,7 +194,14 @@
     {:else if !topTitles}
       <p class="text-[13px] text-muted">Loading most watched titles…</p>
     {:else if topTitles.titles.length === 0}
-      <p class="text-[13px] text-muted">No plays in this range yet.</p>
+      {#if topTitles.total_plays === 0}
+        <p class="text-[13px] text-muted">No plays in this range yet.</p>
+      {:else}
+        <p class="text-[13px] text-muted">
+          No ranked titles in this range. Every play was for a title that left the catalog or
+          whose show metadata is missing.
+        </p>
+      {/if}
       <CoverageNote coverage={topTitles.coverage} />
     {:else}
       <ol class="grid">

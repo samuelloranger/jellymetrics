@@ -305,23 +305,15 @@ func (s *Service) TopTitles(ctx context.Context, req RangeRequest) (TopTitlesRep
 		return itemID, itemName, itemType, true
 	}
 
-	// Observed seconds come from the merged activity rows, not the play
-	// list: deduplication keeps the activity-log start and drops the
-	// matched live play, so per-play ObservedSeconds would read zero for
-	// exactly the plays that were tracked. The merged row carries the
-	// session's credited seconds as DurationSeconds.
-	rows, err := s.store.ActivityRowsInRange(ctx, window.From, window.To)
+	// Observed seconds are summed from credited samples clipped to the
+	// window by sample_at, like every other range total. Per-play observed
+	// seconds cannot be used: deduplication keeps the activity-log start
+	// and drops the matched live play, so they would read zero for exactly
+	// the plays that were tracked; whole-session durations would smear
+	// in-window and out-of-window samples across custom boundaries.
+	secondsByGroup, err := s.store.TitleWatchSecondsInRange(ctx, window.From, window.To)
 	if err != nil {
-		return TopTitlesReport{}, fmt.Errorf("analytics: top titles watch rows: %w", err)
-	}
-	secondsByGroup := map[string]int64{}
-	for _, row := range rows {
-		if row.DurationSeconds == nil {
-			continue
-		}
-		if id, _, _, ok := groupOf(row.ItemID, row.SeriesID, row.SeriesName, row.ItemName, row.ItemType); ok {
-			secondsByGroup[id] += *row.DurationSeconds
-		}
+		return TopTitlesReport{}, fmt.Errorf("analytics: top titles watch seconds: %w", err)
 	}
 
 	type group struct {

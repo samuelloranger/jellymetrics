@@ -28,6 +28,7 @@ type fakeStore struct {
 	sessions      []SessionStat
 	series        []SeriesPlays
 	userRecent    []ActivityRow
+	titleSeconds  map[string]int64
 
 	live       []LiveSession
 	liveCutoff time.Time
@@ -150,6 +151,10 @@ func (f *fakeStore) GenrePlaysInRange(_ context.Context, from, to time.Time, use
 func (f *fakeStore) SessionStatsInRange(_ context.Context, from, to time.Time, userID string) ([]SessionStat, error) {
 	f.lastFrom, f.lastTo, f.lastUserID = from, to, userID
 	return f.sessions, f.err
+}
+
+func (f *fakeStore) TitleWatchSecondsInRange(context.Context, time.Time, time.Time) (map[string]int64, error) {
+	return f.titleSeconds, f.err
 }
 
 func (f *fakeStore) SeriesPlaysInRange(_ context.Context, from, to time.Time, userID string) ([]SeriesPlays, error) {
@@ -754,7 +759,7 @@ func TestTopTitles(t *testing.T) {
 		// Episodes of one series from two viewers. Note the plays carry no
 		// ObservedSeconds: in the real store a matched live session merges
 		// onto the activity row and the live play is dropped, so seconds
-		// must come from ActivityRowsInRange (store.activity below).
+		// must come from the sample-clipped per-title sums (titleSeconds).
 		{ID: "1", UserID: "u1", ItemID: "ep1", ItemName: "Pilot", ItemType: "Episode", SeriesID: "s1", SeriesName: "Example Show"},
 		{ID: "2", UserID: "u2", ItemID: "ep2", ItemName: "Second", ItemType: "Episode", SeriesID: "s1", SeriesName: "Example Show"},
 		{ID: "3", UserID: "u1", ItemID: "ep3", ItemName: "Third", ItemType: "Episode", SeriesID: "s1", SeriesName: "Example Show"},
@@ -766,11 +771,7 @@ func TestTopTitles(t *testing.T) {
 		// Series row not synced: series id but no series name to rank under.
 		{ID: "7", UserID: "u1", ItemID: "ep9", ItemName: "Orphan Episode", ItemType: "Episode", SeriesID: "s2"},
 	}
-	store.activity = []ActivityRow{
-		{ID: "1", UserID: "u1", ItemID: "ep1", ItemName: "Pilot", ItemType: "Episode", SeriesID: "s1", SeriesName: "Example Show", DurationSeconds: int64Ptr(2700)},
-		{ID: "3", UserID: "u1", ItemID: "ep3", ItemName: "Third", ItemType: "Episode", SeriesID: "s1", SeriesName: "Example Show", DurationSeconds: int64Ptr(1800)},
-		{ID: "4", UserID: "u2", ItemID: "m1", ItemName: "Example Film", ItemType: "Movie"},
-	}
+	store.titleSeconds = map[string]int64{"s1": 4500}
 
 	view, err := newTestService(store, now).TopTitles(context.Background(), rangeReq("7d"))
 	if err != nil {

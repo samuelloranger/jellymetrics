@@ -322,6 +322,10 @@ type Store interface {
 	PeakHoursInRange(ctx context.Context, from, to time.Time, loc *time.Location) ([]PeakCell, error)
 	GenrePlaysInRange(ctx context.Context, from, to time.Time, userID string) (GenrePlayCounts, error)
 	SessionStatsInRange(ctx context.Context, from, to time.Time, userID string) ([]SessionStat, error)
+	// TitleWatchSecondsInRange sums credited sample seconds per leaderboard
+	// group (series id for episodes, else item id), clipped to samples whose
+	// sample_at falls in the window.
+	TitleWatchSecondsInRange(ctx context.Context, from, to time.Time) (map[string]int64, error)
 	SeriesPlaysInRange(ctx context.Context, from, to time.Time, userID string) ([]SeriesPlays, error)
 	RecentActivityForUser(ctx context.Context, userID string, limit int) ([]ActivityRow, error)
 	LiveSessions(ctx context.Context, staleBefore time.Time) ([]LiveSession, error)
