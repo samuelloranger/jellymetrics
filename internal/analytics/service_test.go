@@ -28,6 +28,7 @@ type fakeStore struct {
 	sessions      []SessionStat
 	series        []SeriesPlays
 	userRecent    []ActivityRow
+	titleSeconds  map[string]int64
 
 	live       []LiveSession
 	liveCutoff time.Time
@@ -45,6 +46,9 @@ type fakeStore struct {
 	lastFrom   time.Time
 	lastTo     time.Time
 	lastUserID string
+	// filterPlays makes PlaysInRange honour the window (plays with a zero
+	// StartAt always pass, matching the older fixtures).
+	filterPlays bool
 }
 
 func (f *fakeStore) QualityExclusions(context.Context) ([]QualityExclusion, error) {
@@ -94,7 +98,16 @@ func (f *fakeStore) ListHistoryGaps(context.Context) ([]ports.HistoryGap, error)
 
 func (f *fakeStore) PlaysInRange(_ context.Context, from, to time.Time) ([]Play, error) {
 	f.lastFrom, f.lastTo = from, to
-	return f.plays, f.err
+	if !f.filterPlays {
+		return f.plays, f.err
+	}
+	out := make([]Play, 0, len(f.plays))
+	for _, play := range f.plays {
+		if play.StartAt.IsZero() || (!play.StartAt.Before(from) && play.StartAt.Before(to)) {
+			out = append(out, play)
+		}
+	}
+	return out, f.err
 }
 
 func (f *fakeStore) ActivityRowsInRange(_ context.Context, from, to time.Time) ([]ActivityRow, error) {
@@ -140,6 +153,10 @@ func (f *fakeStore) SessionStatsInRange(_ context.Context, from, to time.Time, u
 	return f.sessions, f.err
 }
 
+func (f *fakeStore) TitleWatchSecondsInRange(context.Context, time.Time, time.Time) (map[string]int64, error) {
+	return f.titleSeconds, f.err
+}
+
 func (f *fakeStore) SeriesPlaysInRange(_ context.Context, from, to time.Time, userID string) ([]SeriesPlays, error) {
 	f.lastFrom, f.lastTo, f.lastUserID = from, to, userID
 	return f.series, f.err
@@ -182,6 +199,9 @@ func newServiceTestStore(now time.Time) *fakeStore {
 
 func ptrTime(t time.Time) *time.Time { return &t }
 
+// rangeReq builds a preset-only RangeRequest for the older call sites.
+func rangeReq(rangeParam string) RangeRequest { return RangeRequest{Range: rangeParam} }
+
 func newTestService(store Store, now time.Time) *Service {
 	service := New(store)
 	service.Now = func() time.Time { return now }
@@ -203,7 +223,7 @@ func TestOverview(t *testing.T) {
 	store.qualityCount = 3
 	store.counts = CatalogCounts{Total: 4}
 
-	view, err := newTestService(store, now).Overview(context.Background(), "30d")
+	view, err := newTestService(store, now).Overview(context.Background(), rangeReq("30d"))
 	if err != nil {
 		t.Fatalf("Overview: %v", err)
 	}
@@ -239,7 +259,7 @@ func TestOverview(t *testing.T) {
 func TestOverviewRejectsInvalidRange(t *testing.T) {
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	store := newServiceTestStore(now)
-	if _, err := newTestService(store, now).Overview(context.Background(), "1y"); !errors.Is(err, ErrInvalidRange) {
+	if _, err := newTestService(store, now).Overview(context.Background(), rangeReq("1y")); !errors.Is(err, ErrInvalidRange) {
 		t.Fatalf("error = %v, want ErrInvalidRange", err)
 	}
 }
@@ -250,7 +270,7 @@ func TestPodiumLeavesWatchTimeNilWhenUntracked(t *testing.T) {
 	delete(store.settings, SettingTrackingStartedAt)
 	store.playCounts = []UserPlays{{UserID: "u1", UserName: "Alice", Plays: 3}}
 
-	view, err := newTestService(store, now).Podium(context.Background(), "7d")
+	view, err := newTestService(store, now).Podium(context.Background(), rangeReq("7d"))
 	if err != nil {
 		t.Fatalf("Podium: %v", err)
 	}
@@ -268,7 +288,7 @@ func TestPodiumLimit(t *testing.T) {
 	for i := 0; i < 60; i++ {
 		store.playCounts = append(store.playCounts, UserPlays{UserID: "u", UserName: "U", Plays: 1})
 	}
-	view, err := newTestService(store, now).Podium(context.Background(), "90d")
+	view, err := newTestService(store, now).Podium(context.Background(), rangeReq("90d"))
 	if err != nil {
 		t.Fatalf("Podium: %v", err)
 	}
@@ -288,7 +308,7 @@ func TestPodiumIncludesUsersWithNoPlays(t *testing.T) {
 	}
 	store.watchedByUser = map[string]int64{"u1": 120}
 
-	view, err := newTestService(store, now).Podium(context.Background(), "7d")
+	view, err := newTestService(store, now).Podium(context.Background(), rangeReq("7d"))
 	if err != nil {
 		t.Fatalf("Podium: %v", err)
 	}
@@ -315,7 +335,7 @@ func TestPodiumRanksByObservedWatchTimeThenPlays(t *testing.T) {
 	}
 	store.watchedByUser = map[string]int64{"p": 7 * 60, "m": 103 * 60}
 
-	view, err := newTestService(store, now).Podium(context.Background(), "30d")
+	view, err := newTestService(store, now).Podium(context.Background(), rangeReq("30d"))
 	if err != nil {
 		t.Fatalf("Podium: %v", err)
 	}
@@ -324,7 +344,7 @@ func TestPodiumRanksByObservedWatchTimeThenPlays(t *testing.T) {
 	}
 	// Ties on time fall back to plays.
 	store.watchedByUser = map[string]int64{"p": 60, "m": 60}
-	view, err = newTestService(store, now).Podium(context.Background(), "30d")
+	view, err = newTestService(store, now).Podium(context.Background(), rangeReq("30d"))
 	if err != nil {
 		t.Fatalf("Podium: %v", err)
 	}
@@ -342,7 +362,7 @@ func TestPodiumRanksByPlaysWhenWatchTimeUntracked(t *testing.T) {
 		{UserID: "m", UserName: "Myriam", Plays: 4},
 	}
 
-	view, err := newTestService(store, now).Podium(context.Background(), "30d")
+	view, err := newTestService(store, now).Podium(context.Background(), rangeReq("30d"))
 	if err != nil {
 		t.Fatalf("Podium: %v", err)
 	}
@@ -355,7 +375,7 @@ func TestPeakHoursFillsGridWhenStoreIsEmpty(t *testing.T) {
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	store := newServiceTestStore(now)
 
-	view, err := newTestService(store, now).PeakHours(context.Background(), "7d")
+	view, err := newTestService(store, now).PeakHours(context.Background(), rangeReq("7d"))
 	if err != nil {
 		t.Fatalf("PeakHours: %v", err)
 	}
@@ -555,7 +575,7 @@ func TestServicePropagatesStoreErrors(t *testing.T) {
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	store := newServiceTestStore(now)
 	store.err = errors.New("disk on fire")
-	if _, err := newTestService(store, now).Overview(context.Background(), "7d"); err == nil {
+	if _, err := newTestService(store, now).Overview(context.Background(), rangeReq("7d")); err == nil {
 		t.Fatal("Overview swallowed a store error")
 	}
 	if _, err := newTestService(store, now).Catalog(context.Background()); err == nil {
@@ -571,7 +591,7 @@ func TestGenresReport(t *testing.T) {
 		TotalPlays: 3,
 	}
 
-	view, err := newTestService(store, now).Genres(context.Background(), "30d")
+	view, err := newTestService(store, now).Genres(context.Background(), rangeReq("30d"))
 	if err != nil {
 		t.Fatalf("Genres: %v", err)
 	}
@@ -588,7 +608,7 @@ func TestGenresReport(t *testing.T) {
 
 func TestGenresEmptyIsNonNil(t *testing.T) {
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
-	view, err := newTestService(newServiceTestStore(now), now).Genres(context.Background(), "7d")
+	view, err := newTestService(newServiceTestStore(now), now).Genres(context.Background(), rangeReq("7d"))
 	if err != nil {
 		t.Fatalf("Genres: %v", err)
 	}
@@ -607,7 +627,7 @@ func TestPlaybackSplitsSessions(t *testing.T) {
 		{SessionKey: "d", UserID: "u2", UserName: "Bob", DeviceName: "Phone", ClientName: "Web", PlayMethod: "Remux", ObservedSeconds: 100},
 	}
 
-	view, err := newTestService(store, now).Playback(context.Background(), "7d")
+	view, err := newTestService(store, now).Playback(context.Background(), rangeReq("7d"))
 	if err != nil {
 		t.Fatalf("Playback: %v", err)
 	}
@@ -642,7 +662,7 @@ func TestPlaybackSplitsSessions(t *testing.T) {
 
 func TestPlaybackEmptyIsNonNil(t *testing.T) {
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
-	view, err := newTestService(newServiceTestStore(now), now).Playback(context.Background(), "7d")
+	view, err := newTestService(newServiceTestStore(now), now).Playback(context.Background(), rangeReq("7d"))
 	if err != nil {
 		t.Fatalf("Playback: %v", err)
 	}
@@ -674,7 +694,7 @@ func TestUserDetailSummarizesOneUser(t *testing.T) {
 	store.series = []SeriesPlays{{Name: "Show", Plays: 2}}
 	store.userRecent = []ActivityRow{{ID: "recent", Type: EventPlaybackStart}}
 
-	view, err := newTestService(store, now).UserDetail(context.Background(), "u1", "7d")
+	view, err := newTestService(store, now).UserDetail(context.Background(), "u1", rangeReq("7d"))
 	if err != nil {
 		t.Fatalf("UserDetail: %v", err)
 	}
@@ -704,7 +724,7 @@ func TestUserDetailSummarizesOneUser(t *testing.T) {
 
 func TestUserDetailUnknownUser(t *testing.T) {
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
-	_, err := newTestService(newServiceTestStore(now), now).UserDetail(context.Background(), "ghost", "7d")
+	_, err := newTestService(newServiceTestStore(now), now).UserDetail(context.Background(), "ghost", rangeReq("7d"))
 	if !errors.Is(err, ErrUserNotFound) {
 		t.Fatalf("error = %v, want ErrUserNotFound", err)
 	}
@@ -715,7 +735,7 @@ func TestUserDetailEmptyListsAreNonNil(t *testing.T) {
 	store := newServiceTestStore(now)
 	store.users = []UserPlays{{UserID: "u1", UserName: "Alice"}}
 
-	view, err := newTestService(store, now).UserDetail(context.Background(), "u1", "7d")
+	view, err := newTestService(store, now).UserDetail(context.Background(), "u1", rangeReq("7d"))
 	if err != nil {
 		t.Fatalf("UserDetail: %v", err)
 	}
@@ -727,5 +747,145 @@ func TestUserDetailEmptyListsAreNonNil(t *testing.T) {
 	}
 	if view.Plays != 0 || view.ObservedWatchSeconds != 0 || view.ActiveDays != 0 {
 		t.Fatalf("empty metrics = %#v", view)
+	}
+}
+
+func int64Ptr(value int64) *int64 { return &value }
+
+func TestTopTitles(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	store := newServiceTestStore(now)
+	store.plays = []Play{
+		// Episodes of one series from two viewers. Note the plays carry no
+		// ObservedSeconds: in the real store a matched live session merges
+		// onto the activity row and the live play is dropped, so seconds
+		// must come from the sample-clipped per-title sums (titleSeconds).
+		{ID: "1", UserID: "u1", ItemID: "ep1", ItemName: "Pilot", ItemType: "Episode", SeriesID: "s1", SeriesName: "Example Show"},
+		{ID: "2", UserID: "u2", ItemID: "ep2", ItemName: "Second", ItemType: "Episode", SeriesID: "s1", SeriesName: "Example Show"},
+		{ID: "3", UserID: "u1", ItemID: "ep3", ItemName: "Third", ItemType: "Episode", SeriesID: "s1", SeriesName: "Example Show"},
+		// A movie watched twice by the same viewer: plays 2, viewers 1.
+		{ID: "4", UserID: "u2", ItemID: "m1", ItemName: "Example Film", ItemType: "Movie"},
+		{ID: "5", UserID: "u2", ItemID: "m1", ItemName: "Example Film", ItemType: "Movie"},
+		// Removed from the catalog: counted in the total, never ranked.
+		{ID: "6", UserID: "u1", ItemID: "gone", ItemName: "", ItemType: ""},
+		// Series row not synced: series id but no series name to rank under.
+		{ID: "7", UserID: "u1", ItemID: "ep9", ItemName: "Orphan Episode", ItemType: "Episode", SeriesID: "s2"},
+	}
+	store.titleSeconds = map[string]int64{"s1": 4500}
+
+	view, err := newTestService(store, now).TopTitles(context.Background(), rangeReq("7d"))
+	if err != nil {
+		t.Fatalf("TopTitles: %v", err)
+	}
+	if view.Range != "7d" || view.TotalPlays != 7 {
+		t.Fatalf("report = %#v", view)
+	}
+	if len(view.Titles) != 2 {
+		t.Fatalf("titles = %#v, want series + film only", view.Titles)
+	}
+	show := view.Titles[0]
+	if show.ID != "s1" || show.Name != "Example Show" || show.SeriesID != "s1" ||
+		show.ItemType != "Series" || show.Plays != 3 || show.UniqueViewers != 2 {
+		t.Fatalf("show row = %#v", show)
+	}
+	if show.ObservedWatchSeconds == nil || *show.ObservedWatchSeconds != 4500 {
+		t.Fatalf("show observed = %v, want 4500", show.ObservedWatchSeconds)
+	}
+	film := view.Titles[1]
+	if film.ID != "m1" || film.Name != "Example Film" || film.ItemType != "Movie" ||
+		film.Plays != 2 || film.UniqueViewers != 1 || film.SeriesID != "" {
+		t.Fatalf("film row = %#v", film)
+	}
+}
+
+func TestInvalidRangeRejectedBeforeStorageRead(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	store := newServiceTestStore(now)
+	store.err = errors.New("database down")
+
+	// A client error must surface as itself even when storage would fail:
+	// validation runs before the persisted context is loaded.
+	if _, err := newTestService(store, now).Overview(context.Background(), rangeReq("1y")); !errors.Is(err, ErrInvalidRange) {
+		t.Fatalf("error = %v, want ErrInvalidRange", err)
+	}
+	badPair := RangeRequest{From: "2026-11-01T00:00:00Z"}
+	if _, err := newTestService(store, now).Overview(context.Background(), badPair); !errors.Is(err, ErrInvalidWindow) {
+		t.Fatalf("error = %v, want ErrInvalidWindow", err)
+	}
+}
+
+func TestTopTitlesNoWatchTimeTracked(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	store := newServiceTestStore(now)
+	delete(store.settings, SettingTrackingStartedAt)
+	store.state.OldestEntryAt = nil
+	store.plays = []Play{
+		{ID: "1", UserID: "u1", ItemID: "m1", ItemName: "Example Film", ItemType: "Movie"},
+	}
+
+	view, err := newTestService(store, now).TopTitles(context.Background(), rangeReq("7d"))
+	if err != nil {
+		t.Fatalf("TopTitles: %v", err)
+	}
+	if view.Coverage.WatchTimeStatus != WatchNotTracked {
+		t.Fatalf("coverage = %#v, want not_tracked", view.Coverage)
+	}
+	if len(view.Titles) != 1 || view.Titles[0].ObservedWatchSeconds != nil {
+		t.Fatalf("titles = %#v, want observed nil", view.Titles)
+	}
+}
+
+func TestOverviewPreviousPeriodAndCustomWindow(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	store := newServiceTestStore(now)
+	store.filterPlays = true
+	store.plays = []Play{
+		{ID: "cur1", StartAt: now.AddDate(0, 0, -1)},
+		{ID: "cur2", StartAt: now.AddDate(0, 0, -2)},
+		{ID: "prev1", StartAt: now.AddDate(0, 0, -31)},
+	}
+	store.viewers = 2
+	store.watched = 3600
+
+	service := newTestService(store, now)
+	view, err := service.Overview(context.Background(), rangeReq("30d"))
+	if err != nil {
+		t.Fatalf("Overview: %v", err)
+	}
+	if view.Plays != 2 {
+		t.Fatalf("plays = %d, want 2 in the current window", view.Plays)
+	}
+	if view.Previous == nil {
+		t.Fatal("previous = nil, want the prior 30d window")
+	}
+	if view.Previous.Plays != 1 {
+		t.Fatalf("previous plays = %d, want 1", view.Previous.Plays)
+	}
+	if want := now.AddDate(0, 0, -30); !view.Previous.To.Equal(want) ||
+		!view.Previous.From.Equal(want.AddDate(0, 0, -30)) {
+		t.Fatalf("previous window = %+v, want [%v, %v)", view.Previous, want.AddDate(0, 0, -30), want)
+	}
+
+	// A custom from/to pair overrides the preset and labels itself custom.
+	custom := RangeRequest{Range: "7d", From: "2026-11-01T00:00:00Z", To: "2026-12-01T00:00:00Z"}
+	view, err = service.Overview(context.Background(), custom)
+	if err != nil {
+		t.Fatalf("Overview custom: %v", err)
+	}
+	if view.Range != string(RangeCustom) {
+		t.Fatalf("range = %q, want custom", view.Range)
+	}
+	// Only prev1 (2026-11-05) falls inside the custom November window.
+	if view.Plays != 1 {
+		t.Fatalf("custom plays = %d, want 1", view.Plays)
+	}
+
+	// All-time has no previous period to compare against.
+	view, err = service.Overview(context.Background(), rangeReq("all"))
+	if err != nil {
+		t.Fatalf("Overview all: %v", err)
+	}
+	if view.Previous != nil {
+		t.Fatalf("previous = %#v, want nil for all-time", view.Previous)
 	}
 }

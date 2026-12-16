@@ -11,7 +11,8 @@
     rangeLabel,
   } from '$lib/format'
   import { pageTitle } from '$lib/page-title'
-  import type { Range, UserDetailResponse } from '$lib/types'
+  import { presetSelection, sameSelection, selectionLabel } from '$lib/range'
+  import type { RangeSelection, UserDetailResponse } from '$lib/types'
   import ActivityList from '$components/ActivityList.svelte'
   import BarList from '$components/BarList.svelte'
   import CoverageNote from '$components/CoverageNote.svelte'
@@ -25,7 +26,7 @@
 
   let { userId }: { userId: string } = $props()
 
-  let range = $state<Range>('7d')
+  let range = $state<RangeSelection>(presetSelection('7d'))
   let status = $state<'loading' | 'ready' | 'error'>('loading')
   let data = $state<UserDetailResponse | null>(null)
   let failure = $state<unknown>(null)
@@ -57,8 +58,8 @@
     return () => pageTitle.set(null)
   })
 
-  function changeRange(next: Range): void {
-    if (next === range) return
+  function changeRange(next: RangeSelection): void {
+    if (sameSelection(next, range)) return
     range = next
     void load()
   }
@@ -81,7 +82,7 @@
 </script>
 
 <div class="flex flex-wrap items-center justify-between gap-3">
-  <p class="text-[12px] text-faint">{rangeLabel(range)}</p>
+  <p class="text-[12px] text-faint">{selectionLabel(range)}</p>
   <RangeSwitch value={range} onchange={changeRange} />
 </div>
 

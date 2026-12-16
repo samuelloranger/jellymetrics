@@ -35,6 +35,9 @@ type fakeReports struct {
 	playback    analytics.PlaybackReport
 	playbackErr error
 
+	topTitles    analytics.TopTitlesReport
+	topTitlesErr error
+
 	userDetail    analytics.UserDetail
 	userDetailErr error
 
@@ -58,12 +61,14 @@ type fakeReports struct {
 	historyErr error
 
 	lastRange    string
+	lastRangeReq analytics.RangeRequest
 	lastActivity analytics.ActivityQuery
 	lastUserID   string
 }
 
-func (f *fakeReports) Overview(_ context.Context, rangeParam string) (analytics.Overview, error) {
-	f.lastRange = rangeParam
+func (f *fakeReports) Overview(_ context.Context, req analytics.RangeRequest) (analytics.Overview, error) {
+	f.lastRange = req.Range
+	f.lastRangeReq = req
 	return f.overview, f.overviewErr
 }
 
@@ -72,29 +77,40 @@ func (f *fakeReports) Activity(_ context.Context, query analytics.ActivityQuery)
 	return f.activity, f.activityErr
 }
 
-func (f *fakeReports) Podium(_ context.Context, rangeParam string) (analytics.Podium, error) {
-	f.lastRange = rangeParam
+func (f *fakeReports) Podium(_ context.Context, req analytics.RangeRequest) (analytics.Podium, error) {
+	f.lastRange = req.Range
+	f.lastRangeReq = req
 	return f.podium, f.podiumErr
 }
 
-func (f *fakeReports) PeakHours(_ context.Context, rangeParam string) (analytics.PeakHoursReport, error) {
-	f.lastRange = rangeParam
+func (f *fakeReports) PeakHours(_ context.Context, req analytics.RangeRequest) (analytics.PeakHoursReport, error) {
+	f.lastRange = req.Range
+	f.lastRangeReq = req
 	return f.peak, f.peakErr
 }
 
-func (f *fakeReports) Genres(_ context.Context, rangeParam string) (analytics.GenresReport, error) {
-	f.lastRange = rangeParam
+func (f *fakeReports) Genres(_ context.Context, req analytics.RangeRequest) (analytics.GenresReport, error) {
+	f.lastRange = req.Range
+	f.lastRangeReq = req
 	return f.genres, f.genresErr
 }
 
-func (f *fakeReports) Playback(_ context.Context, rangeParam string) (analytics.PlaybackReport, error) {
-	f.lastRange = rangeParam
+func (f *fakeReports) Playback(_ context.Context, req analytics.RangeRequest) (analytics.PlaybackReport, error) {
+	f.lastRange = req.Range
+	f.lastRangeReq = req
 	return f.playback, f.playbackErr
 }
 
-func (f *fakeReports) UserDetail(_ context.Context, userID, rangeParam string) (analytics.UserDetail, error) {
+func (f *fakeReports) TopTitles(_ context.Context, req analytics.RangeRequest) (analytics.TopTitlesReport, error) {
+	f.lastRange = req.Range
+	f.lastRangeReq = req
+	return f.topTitles, f.topTitlesErr
+}
+
+func (f *fakeReports) UserDetail(_ context.Context, userID string, req analytics.RangeRequest) (analytics.UserDetail, error) {
 	f.lastUserID = userID
-	f.lastRange = rangeParam
+	f.lastRange = req.Range
+	f.lastRangeReq = req
 	return f.userDetail, f.userDetailErr
 }
 

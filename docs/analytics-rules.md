@@ -2,8 +2,17 @@
 
 ## Ranges
 
-- Supported ranges: `7d`, `30d`, `90d`.
+- Supported ranges: `7d`, `30d`, `90d`, `12m`, `all`.
 - A range is the half-open interval `[now-range, now)` evaluated in UTC.
+  `12m` is calendar-based (same instant 12 months ago); `all` starts at the
+  oldest imported entry, or the tracking start when no import bounds exist.
+- Any range endpoint also accepts `?from=&to=` (both RFC3339, half-open).
+  The pair overrides `range` and the response echoes `range: "custom"`.
+  A pair with one bound missing, malformed bounds, or `from >= to` is
+  `400 invalid_window`.
+- Overview's `metrics.previous` is the equal-length window immediately
+  before the requested one, over the same three headline numbers. All-time
+  has no previous period and reports `previous: null`.
 - Weekday/hour bucketing uses the configured IANA timezone and Go's embedded
   `time/tzdata`.
 
@@ -20,6 +29,13 @@
 - Every synced Jellyfin user appears in the podium, including hidden users and
   users with zero plays in the range; zero-play rows show `0` plays and `0`
   observed seconds.
+- Most-watched titles (`/top-titles`) group episodes by their series and
+  everything else by title, and rank by plays descending, then observed
+  seconds descending, then name ascending. Plays rank first because they
+  cover the imported history; observed seconds only exist since tracking
+  began, so they are secondary context and stay `null` while watch time is
+  not tracked. Plays whose item left the catalog count in `total_plays`
+  but are never ranked under a fabricated name.
 
 ## Observed watch time
 

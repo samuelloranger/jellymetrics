@@ -7,14 +7,15 @@
     formatPercent,
     formatWatchTime,
     percentOf,
-    rangeLabel,
   } from '$lib/format'
+  import { presetSelection, sameSelection, selectionLabel } from '$lib/range'
   import type {
     GenreResponse,
     PeakHoursResponse,
     PlaybackResponse,
     PodiumResponse,
-    Range,
+    RangeSelection,
+    TopTitlesResponse,
   } from '$lib/types'
   import Panel from '$components/Panel.svelte'
   import PageState from '$components/PageState.svelte'
@@ -26,15 +27,17 @@
   import DeviceList from '$components/DeviceList.svelte'
   import MethodList from '$components/MethodList.svelte'
 
-  let range = $state<Range>('7d')
+  let range = $state<RangeSelection>(presetSelection('7d'))
   let status = $state<'loading' | 'ready' | 'error'>('loading')
   let podium = $state<PodiumResponse | null>(null)
   let peakHours = $state<PeakHoursResponse | null>(null)
   let genre = $state<GenreResponse | null>(null)
   let playback = $state<PlaybackResponse | null>(null)
+  let topTitles = $state<TopTitlesResponse | null>(null)
   let failure = $state<unknown>(null)
   let genreFailure = $state<unknown>(null)
   let playbackFailure = $state<unknown>(null)
+  let topTitlesFailure = $state<unknown>(null)
   let requestId = 0
 
   async function load(): Promise<void> {
@@ -42,14 +45,17 @@
     status = 'loading'
     genreFailure = null
     playbackFailure = null
-    // The podium and peak hours carry the page; a failed genre or delivery
-    // read degrades its own panel instead of blanking the whole page.
-    const [podiumResult, peakResult, genreResult, playbackResult] = await Promise.allSettled([
-      api.podium(range),
-      api.peakHours(range),
-      api.genres(range),
-      api.playback(range),
-    ])
+    topTitlesFailure = null
+    // The podium and peak hours carry the page; a failed genre, delivery, or
+    // top-titles read degrades its own panel instead of blanking the page.
+    const [podiumResult, peakResult, genreResult, playbackResult, topTitlesResult] =
+      await Promise.allSettled([
+        api.podium(range),
+        api.peakHours(range),
+        api.genres(range),
+        api.playback(range),
+        api.topTitles(range),
+      ])
     if (id !== requestId) return
     if (podiumResult.status === 'fulfilled') podium = podiumResult.value
     if (peakResult.status === 'fulfilled') peakHours = peakResult.value
@@ -64,6 +70,12 @@
     } else {
       playback = null
       playbackFailure = playbackResult.reason
+    }
+    if (topTitlesResult.status === 'fulfilled') {
+      topTitles = topTitlesResult.value
+    } else {
+      topTitles = null
+      topTitlesFailure = topTitlesResult.reason
     }
     if (podiumResult.status === 'rejected') {
       failure = podiumResult.reason
@@ -80,8 +92,8 @@
     void load()
   })
 
-  function changeRange(next: Range): void {
-    if (next === range) return
+  function changeRange(next: RangeSelection): void {
+    if (sameSelection(next, range)) return
     range = next
     void load()
   }
@@ -89,6 +101,25 @@
   const errorCopy = $derived(describeError(failure))
   const genreErrorCopy = $derived(describeError(genreFailure))
   const playbackErrorCopy = $derived(describeError(playbackFailure))
+  const topTitlesErrorCopy = $derived(describeError(topTitlesFailure))
+
+  // Ranked by plays: play counts cover the imported history, while observed
+  // seconds only exist since tracking began, so they stay secondary context.
+  function titleDetail(title: TopTitlesResponse['titles'][number]): string {
+    const plays = `${formatCount(title.plays)} ${title.plays === 1 ? 'play' : 'plays'}`
+    const viewers = `${formatCount(title.unique_viewers)} ${title.unique_viewers === 1 ? 'viewer' : 'viewers'}`
+    const watched =
+      title.observed_watch_seconds === null
+        ? null
+        : formatWatchTime(title.observed_watch_seconds)
+    return watched === null ? `${plays} · ${viewers}` : `${plays} · ${viewers} · ${watched} observed`
+  }
+
+  function titleKind(title: TopTitlesResponse['titles'][number]): string {
+    if (title.item_type === 'Series') return 'TV series'
+    if (title.item_type === 'Movie') return 'Movie'
+    return title.item_type
+  }
 
   const genreItems = $derived(
     (genre?.genres ?? []).map((entry) => {
@@ -120,7 +151,7 @@
 </script>
 
 <div class="flex flex-wrap items-center justify-between gap-3">
-  <p class="text-[12px] text-faint">{rangeLabel(range)}</p>
+  <p class="text-[12px] text-faint">{selectionLabel(range)}</p>
   <RangeSwitch value={range} onchange={changeRange} />
 </div>
 
@@ -146,6 +177,74 @@
       <PeakHeatmap cells={peakHours.cells} peak={peakHours.peak} timezone={peakHours.timezone} />
       <CoverageNote coverage={peakHours.coverage} />
     </Panel>
+  </div>
+
+  <div class="mt-4">
+  <Panel
+    title="Most watched"
+    description="Titles ranked by plays — episodes grouped by their show, movies by title. Watch time is observed only since tracking began."
+  >
+    {#if topTitlesFailure}
+      <PageState
+        kind="error"
+        title={topTitlesErrorCopy.title}
+        body={topTitlesErrorCopy.body}
+        onretry={() => void load()}
+      />
+    {:else if !topTitles}
+      <p class="text-[13px] text-muted">Loading most watched titles…</p>
+    {:else if topTitles.titles.length === 0}
+      {#if topTitles.total_plays === 0}
+        <p class="text-[13px] text-muted">No plays in this range yet.</p>
+      {:else}
+        <p class="text-[13px] text-muted">
+          No ranked titles in this range. Every play was for a title that left the catalog or
+          whose show metadata is missing.
+        </p>
+      {/if}
+      <CoverageNote coverage={topTitles.coverage} />
+    {:else}
+      <ol class="grid">
+        {#each topTitles.titles as title (title.id)}
+          <li
+            class="grid grid-cols-[42px_minmax(0,1fr)_auto] items-center gap-[13px] border-t border-rule py-3 first:border-t-0 first:pt-0 last:pb-0"
+          >
+            <span
+              class="relative grid h-14 w-[42px] shrink-0 place-items-center overflow-hidden rounded-[7px] bg-raised text-[13px] font-semibold text-muted"
+              aria-hidden="true"
+            >
+              {title.name.slice(0, 1).toUpperCase()}
+              <img
+                src={`/api/v1/images/item/${encodeURIComponent(title.id)}/primary?maxWidth=480`}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                class="absolute inset-0 size-full object-cover"
+                onerror={(event) => {
+                  const image = event.currentTarget as HTMLImageElement
+                  image.style.display = 'none'
+                }}
+              />
+            </span>
+            <div class="min-w-0">
+              <p class="truncate text-[14px] font-medium text-ink">{title.name}</p>
+              <p class="text-[12px] text-muted">{titleKind(title)}</p>
+            </div>
+            <span class="shrink-0 text-right text-[12px] text-muted tabular">
+              {titleDetail(title)}
+            </span>
+          </li>
+        {/each}
+      </ol>
+      <p class="mt-3 text-[11px] leading-relaxed text-faint">
+        Of {formatCount(topTitles.total_plays)} plays in this range.
+        {#if topTitles.coverage.watch_time_status === 'partial'}
+          Observed seconds cover only part of the range.
+        {/if}
+      </p>
+      <CoverageNote coverage={topTitles.coverage} />
+    {/if}
+  </Panel>
   </div>
 
   <div class="mt-4 grid grid-cols-1 gap-[14px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:items-start">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isFullWatch, percentOf, watchPhrase } from './format'
+import { deltaCaption, formatWatchTime, isFullWatch, percentOf, rangeLabel, watchPhrase } from './format'
 import type { ActivityEntry } from './types'
 
 describe('percentOf', () => {
@@ -105,5 +105,26 @@ describe('isFullWatch', () => {
     expect(isFullWatch(watch({ ...base, duration_seconds: 3600, furthest_position_seconds: 1800 }))).toBe(false)
     // No position recorded (imported sessions): credited seconds decide.
     expect(isFullWatch(watch({ ...base, duration_seconds: 3420, furthest_position_seconds: null }))).toBe(true)
+  })
+})
+
+describe('rangeLabel', () => {
+  it('names every preset the API accepts', () => {
+    expect(rangeLabel('7d')).toBe('Last 7 days')
+    expect(rangeLabel('12m')).toBe('Last 12 months')
+    expect(rangeLabel('all')).toBe('All time')
+    expect(rangeLabel('custom')).toBe('Custom range')
+  })
+})
+
+describe('deltaCaption', () => {
+  it('signs the change, says same when flat, and stays silent without a previous', () => {
+    expect(deltaCaption(42, 30)).toBe('+12 vs previous period')
+    expect(deltaCaption(1000, 1500)).toBe('−500 vs previous period')
+    expect(deltaCaption(7, 7)).toBe('same as previous period')
+    expect(deltaCaption(7, null)).toBeNull()
+    expect(deltaCaption(7, undefined)).toBeNull()
+    // Watch-time deltas format as durations, not raw seconds.
+    expect(deltaCaption(7200, 3600, formatWatchTime)).toBe('+1 h vs previous period')
   })
 })

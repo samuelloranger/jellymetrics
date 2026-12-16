@@ -12,6 +12,8 @@ func TestParseRange(t *testing.T) {
 		"7d":   Range7d,
 		"30d":  Range30d,
 		"90d":  Range90d,
+		"12m":  Range12m,
+		"all":  RangeAll,
 		" 30d": Range30d,
 	} {
 		got, err := ParseRange(raw)
@@ -146,5 +148,82 @@ func TestPageSize(t *testing.T) {
 	}
 	if got := PageSizeOrDefault(0); got != 50 {
 		t.Fatalf("PageSizeOrDefault(0) = %d, want 50", got)
+	}
+}
+
+func TestResolveRangeWindowPresets(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	floor := now.AddDate(0, 0, -400)
+
+	window, label, err := ResolveRangeWindow(RangeRequest{Range: "12m"}, now, floor)
+	if err != nil {
+		t.Fatalf("12m: %v", err)
+	}
+	if label != "12m" || !window.From.Equal(now.AddDate(0, -12, 0)) || !window.To.Equal(now) {
+		t.Fatalf("12m window = %+v label %q", window, label)
+	}
+
+	window, label, err = ResolveRangeWindow(RangeRequest{Range: "all"}, now, floor)
+	if err != nil {
+		t.Fatalf("all: %v", err)
+	}
+	if label != "all" || !window.From.Equal(floor) || !window.To.Equal(now) {
+		t.Fatalf("all window = %+v label %q, want floor %v", window, label, floor)
+	}
+
+	window, _, err = ResolveRangeWindow(RangeRequest{Range: "all"}, now, time.Time{})
+	if err != nil {
+		t.Fatalf("all without floor: %v", err)
+	}
+	if !window.From.Equal(Epoch) {
+		t.Fatalf("all without floor from = %v, want Epoch", window.From)
+	}
+}
+
+func TestResolveRangeWindowCustom(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	req := RangeRequest{
+		Range: "30d", // preset loses to the explicit pair
+		From:  "2026-11-01T05:00:00Z",
+		To:    "2026-12-01T05:00:00Z",
+	}
+	window, label, err := ResolveRangeWindow(req, now, time.Time{})
+	if err != nil {
+		t.Fatalf("custom: %v", err)
+	}
+	if label != string(RangeCustom) {
+		t.Fatalf("label = %q, want custom", label)
+	}
+	if !window.From.Equal(time.Date(2026, 11, 1, 5, 0, 0, 0, time.UTC)) ||
+		!window.To.Equal(time.Date(2026, 12, 1, 5, 0, 0, 0, time.UTC)) {
+		t.Fatalf("custom window = %+v", window)
+	}
+
+	for name, bad := range map[string]RangeRequest{
+		"from only":    {From: "2026-11-01T00:00:00Z"},
+		"to only":      {To: "2026-12-01T00:00:00Z"},
+		"malformed":    {From: "2026-13-01T00:00:00Z", To: "2026-12-01T00:00:00Z"},
+		"reversed":     {From: "2026-12-01T00:00:00Z", To: "2026-11-01T00:00:00Z"},
+		"equal bounds": {From: "2026-11-01T00:00:00Z", To: "2026-11-01T00:00:00Z"},
+	} {
+		if _, _, err := ResolveRangeWindow(bad, now, time.Time{}); !errors.Is(err, ErrInvalidWindow) {
+			t.Fatalf("%s: error = %v, want ErrInvalidWindow", name, err)
+		}
+	}
+}
+
+func TestWindowPrevious(t *testing.T) {
+	from := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
+	to := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	prev, ok := Window{From: from, To: to}.Previous()
+	if !ok {
+		t.Fatal("previous: not ok")
+	}
+	if !prev.To.Equal(from) || prev.To.Sub(prev.From) != to.Sub(from) {
+		t.Fatalf("previous = %+v", prev)
+	}
+	allWindow := Window{From: Epoch, To: to}
+	if _, ok := allWindow.Previous(); ok {
+		t.Fatal("epoch window must have no previous period")
 	}
 }

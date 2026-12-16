@@ -33,9 +33,19 @@ type SetupResponse = {
 };
 ```
 
+## Ranges
+
+Every range-scoped endpoint (`overview`, `podium`, `peak-hours`, `genres`,
+`playback`, `top-titles`, `users/{user_id}`) accepts `?range=` with one of
+`7d`, `30d`, `90d`, `12m`, `all` (default `7d`). It also accepts an explicit
+`?from=<rfc3339>&to=<rfc3339>` pair (half-open, both required); the pair
+overrides `range` and the response echoes `"range": "custom"`. Invalid
+presets answer `400 invalid_range`; malformed or incomplete pairs answer
+`400 invalid_window`. `/activity` always takes `from`/`to` as before.
+
 ## Overview
 
-`GET /api/v1/overview?range=7d|30d|90d`
+`GET /api/v1/overview?range=7d|30d|90d|12m|all`
 
 ```ts
 type OverviewResponse = {
@@ -57,6 +67,14 @@ type OverviewResponse = {
     plays: number;
     observed_watch_seconds: number;
     active_viewers: number;
+    // Previous equal-length window; null for all-time.
+    previous: {
+      plays: number;
+      observed_watch_seconds: number;
+      active_viewers: number;
+      from: string;
+      to: string;
+    } | null;
   };
   podium: PodiumEntry[];
   recent_activity: ActivityEntry[];
@@ -118,7 +136,7 @@ evidence, never a duration inferred by pairing start/stop rows — alongside
 
 ## Insights
 
-`GET /api/v1/podium?range=7d|30d|90d`
+`GET /api/v1/podium?range=7d|30d|90d|12m|all`
 
 ```ts
 type PodiumEntry = {
@@ -182,7 +200,7 @@ catalog does not know the item's runtime. `series_id` follows the activity
 rule, so an episode can show the show poster. A media server outage yields an
 empty list rather than invented playback.
 
-`GET /api/v1/peak-hours?range=7d|30d|90d`
+`GET /api/v1/peak-hours?range=7d|30d|90d|12m|all`
 
 ```ts
 type PeakHoursResponse = {
@@ -196,7 +214,7 @@ type PeakHoursResponse = {
 
 Weekday is 1=Monday through 7=Sunday. Hour is 0-23.
 
-`GET /api/v1/genres?range=7d|30d|90d`
+`GET /api/v1/genres?range=7d|30d|90d|12m|all`
 
 ```ts
 type GenreResponse = {
@@ -211,7 +229,7 @@ Ranked by plays, descending then genre name. A title with several genres
 contributes a play to each, so the shares overlap and need a note in the UI.
 An empty `genre` array means no play in the range carried a genre.
 
-`GET /api/v1/playback?range=7d|30d|90d`
+`GET /api/v1/playback?range=7d|30d|90d|12m|all`
 
 ```ts
 type PlaybackResponse = {
@@ -245,7 +263,36 @@ unreported device is `device_name: ""` and renders as "Unknown device". `users`
 lists every user with observed samples in the range, ranked by transcoded
 seconds.
 
-`GET /api/v1/users/{user_id}?range=7d|30d|90d`
+`GET /api/v1/top-titles?range=7d|30d|90d|12m|all`
+
+```ts
+type TopTitlesResponse = {
+  range: string;
+  titles: Array<{
+    // Group key and poster target: series id for episodes grouped by show.
+    id: string;
+    name: string;
+    series_id: string;
+    item_type: string;
+    plays: number;
+    unique_viewers: number;
+    observed_watch_seconds: number | null;
+  }>;
+  total_plays: number;
+  coverage: Coverage;
+};
+```
+
+Episodes group by their series (`item_type: "Series"`, `id` is the series
+id), everything else by title. Ranked by plays descending, then observed
+seconds descending, then name. Plays are the deduplicated play set, so one
+person rewatching over several sittings still counts each sitting as a play,
+while `unique_viewers` counts distinct users. `observed_watch_seconds` is
+`null` while watch time is not tracked for the range. Plays whose item left
+the catalog count in `total_plays` but are never ranked. At most 10 titles
+are returned.
+
+`GET /api/v1/users/{user_id}?range=7d|30d|90d|12m|all`
 
 ```ts
 type UserDetailResponse = {

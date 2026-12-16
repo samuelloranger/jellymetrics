@@ -264,3 +264,60 @@ func TestRecentActivityForUserMergesAndDedupes(t *testing.T) {
 		t.Fatalf("user-3 rows = %#v", none)
 	}
 }
+
+// TestTitleWatchSecondsInRangeClipsBySampleTime pins the range rule for the
+// most-watched leaderboard: seconds are clipped by sample_at, grouped by
+// series for episodes, and a session straddling the window contributes only
+// its in-window credited seconds.
+func TestTitleWatchSecondsInRangeClipsBySampleTime(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	base := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	mustUpsertUser(t, s, "user-1", "Alice")
+
+	if _, err := s.UpsertCatalogItems(ctx, []CatalogItem{
+		{ID: "show-1", Type: "Series", Name: "Show A"},
+		{ID: "ep-1", Type: "Episode", Name: "Episode 1", SeriesID: "show-1"},
+		{ID: "ep-2", Type: "Episode", Name: "Episode 2", SeriesID: "show-1"},
+		{ID: "movie-1", Type: "Movie", Name: "Movie B"},
+	}, base); err != nil {
+		t.Fatalf("UpsertCatalogItems: %v", err)
+	}
+
+	sample := func(key, itemID string, at time.Time, observed int64) {
+		t.Helper()
+		if err := s.SaveObservedSample(ctx, ports.ObservedSample{
+			SessionKey: key, UserID: "user-1", ItemID: itemID,
+			SampleAt: at, ObservedSeconds: observed, Active: true,
+		}); err != nil {
+			t.Fatalf("SaveObservedSample(%s, %v): %v", key, at, err)
+		}
+	}
+
+	// One session straddling the window start: 600s credited before it
+	// opens, 60s inside, and a long tail after it closes. Only the 60s
+	// inside may count.
+	sample("sess-ep1", "ep-1", base.Add(-30*time.Minute), 600)
+	sample("sess-ep1", "ep-1", base.Add(10*time.Minute), 660)
+	sample("sess-ep1", "ep-1", base.Add(2*time.Hour), 7200)
+	// A second episode of the same show inside the window: 120s.
+	sample("sess-ep2", "ep-2", base.Add(20*time.Minute), 120)
+	// A movie inside the window: 45s.
+	sample("sess-movie", "movie-1", base.Add(5*time.Minute), 45)
+
+	seconds, err := s.TitleWatchSecondsInRange(ctx, base, base.Add(time.Hour))
+	if err != nil {
+		t.Fatalf("TitleWatchSecondsInRange: %v", err)
+	}
+	if len(seconds) != 2 || seconds["show-1"] != 180 || seconds["movie-1"] != 45 {
+		t.Fatalf("seconds = %#v, want show-1:180 (60 clipped + 120) and movie-1:45", seconds)
+	}
+
+	empty, err := s.TitleWatchSecondsInRange(ctx, base.Add(3*time.Hour), base.Add(4*time.Hour))
+	if err != nil {
+		t.Fatalf("TitleWatchSecondsInRange(empty): %v", err)
+	}
+	if len(empty) != 0 {
+		t.Fatalf("empty seconds = %#v, want none", empty)
+	}
+}

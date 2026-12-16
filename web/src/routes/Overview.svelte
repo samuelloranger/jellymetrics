@@ -3,13 +3,15 @@
   import { api } from '$lib/api'
   import { describeError } from '$lib/errors'
   import {
+    deltaCaption,
     formatCount,
     formatDateTime,
     formatDay,
     formatWatchTime,
     rangeLabel,
   } from '$lib/format'
-  import type { LiveSession, OverviewResponse, PeakHoursResponse, Range } from '$lib/types'
+  import { presetSelection, sameSelection } from '$lib/range'
+  import type { LiveSession, OverviewResponse, PeakHoursResponse, RangeSelection } from '$lib/types'
   import MetricStrip from '$components/MetricStrip.svelte'
   import Panel from '$components/Panel.svelte'
   import PageState from '$components/PageState.svelte'
@@ -22,7 +24,7 @@
   import Icon from '$components/Icon.svelte'
   import { handleRouteClick } from '$lib/router'
 
-  let range = $state<Range>('7d')
+  let range = $state<RangeSelection>(presetSelection('7d'))
   let status = $state<'loading' | 'ready' | 'error'>('loading')
   let data = $state<OverviewResponse | null>(null)
   let peak = $state<PeakHoursResponse | null>(null)
@@ -79,11 +81,31 @@
     }
   })
 
-  function changeRange(next: Range): void {
-    if (next === range) return
+  function changeRange(next: RangeSelection): void {
+    if (sameSelection(next, range)) return
     range = next
     void load()
   }
+
+  // Previous-period deltas ride in the KPI captions. Watch time only
+  // compares when the previous window has observed seconds of its own —
+  // against a pre-tracking zero the delta would just restate the total.
+  const playsDelta = $derived(
+    data ? deltaCaption(data.metrics.plays, data.metrics.previous?.plays) : null,
+  )
+  const viewersDelta = $derived(
+    data ? deltaCaption(data.metrics.active_viewers, data.metrics.previous?.active_viewers) : null,
+  )
+  const watchDelta = $derived.by(() => {
+    if (!data) return null
+    const previous = data.metrics.previous
+    if (!previous || previous.observed_watch_seconds <= 0) return null
+    return deltaCaption(
+      data.metrics.observed_watch_seconds,
+      previous.observed_watch_seconds,
+      formatWatchTime,
+    )
+  })
 
   const errorCopy = $derived(describeError(failure))
 
@@ -167,17 +189,17 @@
         {
           label: 'Watch time',
           value: tracked || partial ? formatWatchTime(data.metrics.observed_watch_seconds) : '—',
-          caption: watchCaption,
+          caption: watchDelta ? `${watchCaption} · ${watchDelta}` : watchCaption,
         },
         {
           label: 'Plays',
           value: formatCount(data.metrics.plays),
-          caption: rangeLabel(data.range),
+          caption: playsDelta ? `${rangeLabel(data.range)} · ${playsDelta}` : rangeLabel(data.range),
         },
         {
           label: 'Active viewers',
           value: formatCount(data.metrics.active_viewers),
-          caption: 'Watched in this range',
+          caption: viewersDelta ? `${viewersDelta}` : 'Watched in this range',
         },
       ]}
     />

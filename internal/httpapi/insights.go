@@ -90,7 +90,7 @@ func (h *handlers) genres(w http.ResponseWriter, r *http.Request) {
 		h.writeNotConfigured(w, "genres")
 		return
 	}
-	view, err := h.deps.Reports.Genres(r.Context(), r.URL.Query().Get("range"))
+	view, err := h.deps.Reports.Genres(r.Context(), rangeRequestFrom(r))
 	if err != nil {
 		h.writeReportsError(w, "genres", err)
 		return
@@ -109,7 +109,7 @@ func (h *handlers) playback(w http.ResponseWriter, r *http.Request) {
 		h.writeNotConfigured(w, "playback")
 		return
 	}
-	view, err := h.deps.Reports.Playback(r.Context(), r.URL.Query().Get("range"))
+	view, err := h.deps.Reports.Playback(r.Context(), rangeRequestFrom(r))
 	if err != nil {
 		h.writeReportsError(w, "playback", err)
 		return
@@ -129,7 +129,7 @@ func (h *handlers) userDetail(w http.ResponseWriter, r *http.Request) {
 		h.writeNotConfigured(w, "user_detail")
 		return
 	}
-	view, err := h.deps.Reports.UserDetail(r.Context(), r.PathValue("user_id"), r.URL.Query().Get("range"))
+	view, err := h.deps.Reports.UserDetail(r.Context(), r.PathValue("user_id"), rangeRequestFrom(r))
 	if err != nil {
 		h.writeReportsError(w, "user_detail", err)
 		return
@@ -153,6 +153,54 @@ func (h *handlers) userDetail(w http.ResponseWriter, r *http.Request) {
 		PeakHour:       view.PeakHour,
 		RecentActivity: activityRowsToDTO(view.RecentActivity),
 		Coverage:       coverageToDTO(view.Coverage),
+	})
+}
+
+type titleEntryDTO struct {
+	ID                   string `json:"id"`
+	Name                 string `json:"name"`
+	SeriesID             string `json:"series_id"`
+	ItemType             string `json:"item_type"`
+	Plays                int    `json:"plays"`
+	UniqueViewers        int    `json:"unique_viewers"`
+	ObservedWatchSeconds *int64 `json:"observed_watch_seconds"`
+}
+
+type topTitlesResponse struct {
+	Range      string          `json:"range"`
+	Titles     []titleEntryDTO `json:"titles"`
+	TotalPlays int             `json:"total_plays"`
+	Coverage   coverageDTO     `json:"coverage"`
+}
+
+// topTitles serves GET /api/v1/top-titles.
+func (h *handlers) topTitles(w http.ResponseWriter, r *http.Request) {
+	if h.deps.Reports == nil {
+		h.writeNotConfigured(w, "top_titles")
+		return
+	}
+	view, err := h.deps.Reports.TopTitles(r.Context(), rangeRequestFrom(r))
+	if err != nil {
+		h.writeReportsError(w, "top_titles", err)
+		return
+	}
+	titles := make([]titleEntryDTO, 0, len(view.Titles))
+	for _, title := range view.Titles {
+		titles = append(titles, titleEntryDTO{
+			ID:                   title.ID,
+			Name:                 fallback(title.Name, "Unknown item"),
+			SeriesID:             title.SeriesID,
+			ItemType:             fallback(title.ItemType, "Unknown"),
+			Plays:                title.Plays,
+			UniqueViewers:        title.UniqueViewers,
+			ObservedWatchSeconds: title.ObservedWatchSeconds,
+		})
+	}
+	writeJSON(w, http.StatusOK, topTitlesResponse{
+		Range:      view.Range,
+		Titles:     titles,
+		TotalPlays: view.TotalPlays,
+		Coverage:   coverageToDTO(view.Coverage),
 	})
 }
 

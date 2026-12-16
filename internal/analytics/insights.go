@@ -145,14 +145,8 @@ type UserDetail struct {
 
 // Genres ranks genres by plays over the range. A title with several genres
 // counts once per genre, so the counts overlap the unique play total.
-func (s *Service) Genres(ctx context.Context, rangeParam string) (GenresReport, error) {
-	rng, err := ParseRange(rangeParam)
-	if err != nil {
-		return GenresReport{}, err
-	}
-	now := s.now()
-	window := rng.Window(now)
-	info, err := s.loadContext(ctx)
+func (s *Service) Genres(ctx context.Context, req RangeRequest) (GenresReport, error) {
+	window, label, info, now, err := s.resolveWindow(ctx, req)
 	if err != nil {
 		return GenresReport{}, err
 	}
@@ -165,7 +159,7 @@ func (s *Service) Genres(ctx context.Context, rangeParam string) (GenresReport, 
 		genres = []GenrePlays{}
 	}
 	return GenresReport{
-		Range:      string(rng),
+		Range:      label,
 		Genres:     genres,
 		TotalPlays: counts.TotalPlays,
 		Coverage:   info.coverageAt(window, now),
@@ -174,14 +168,8 @@ func (s *Service) Genres(ctx context.Context, rangeParam string) (GenresReport, 
 
 // Playback splits observed sessions by play method, device, and user. Every
 // number comes from credited samples, so an untracked range is all empty lists.
-func (s *Service) Playback(ctx context.Context, rangeParam string) (PlaybackReport, error) {
-	rng, err := ParseRange(rangeParam)
-	if err != nil {
-		return PlaybackReport{}, err
-	}
-	now := s.now()
-	window := rng.Window(now)
-	info, err := s.loadContext(ctx)
+func (s *Service) Playback(ctx context.Context, req RangeRequest) (PlaybackReport, error) {
+	window, label, info, now, err := s.resolveWindow(ctx, req)
 	if err != nil {
 		return PlaybackReport{}, err
 	}
@@ -190,7 +178,7 @@ func (s *Service) Playback(ctx context.Context, rangeParam string) (PlaybackRepo
 		return PlaybackReport{}, fmt.Errorf("analytics: playback sessions: %w", err)
 	}
 	return PlaybackReport{
-		Range:    string(rng),
+		Range:    label,
 		Methods:  summarizeMethods(stats),
 		Devices:  summarizeDevices(stats),
 		Users:    summarizeUsers(stats),
@@ -200,14 +188,8 @@ func (s *Service) Playback(ctx context.Context, rangeParam string) (PlaybackRepo
 
 // UserDetail answers "how did one person watch over the range?". It returns
 // ErrUserNotFound for an id the synced users table does not know.
-func (s *Service) UserDetail(ctx context.Context, userID, rangeParam string) (UserDetail, error) {
-	rng, err := ParseRange(rangeParam)
-	if err != nil {
-		return UserDetail{}, err
-	}
-	now := s.now()
-	window := rng.Window(now)
-	info, err := s.loadContext(ctx)
+func (s *Service) UserDetail(ctx context.Context, userID string, req RangeRequest) (UserDetail, error) {
+	window, label, info, now, err := s.resolveWindow(ctx, req)
 	if err != nil {
 		return UserDetail{}, err
 	}
@@ -269,7 +251,7 @@ func (s *Service) UserDetail(ctx context.Context, userID, rangeParam string) (Us
 		recent = []ActivityRow{}
 	}
 	return UserDetail{
-		Range:                string(rng),
+		Range:                label,
 		UserID:               user.UserID,
 		UserName:             user.UserName,
 		Plays:                len(userPlays),
@@ -283,6 +265,116 @@ func (s *Service) UserDetail(ctx context.Context, userID, rangeParam string) (Us
 		PeakHour:             peakHour(userPlays, info.location),
 		RecentActivity:       recent,
 		Coverage:             info.coverageAt(window, now),
+	}, nil
+}
+
+// TopTitlesLimit caps the most-watched leaderboard.
+const TopTitlesLimit = 10
+
+// TopTitles ranks what the household watches most: episodes grouped by their
+// series, everything else by title. Ranking is by plays because plays cover
+// the imported history while observed seconds only exist since tracking
+// began; observed seconds ride along as secondary context (nil while watch
+// time is not tracked). Plays whose item left the catalog have no name to
+// rank under: they still count in TotalPlays, mirroring SeriesPlaysInRange.
+func (s *Service) TopTitles(ctx context.Context, req RangeRequest) (TopTitlesReport, error) {
+	window, label, info, now, err := s.resolveWindow(ctx, req)
+	if err != nil {
+		return TopTitlesReport{}, err
+	}
+	plays, err := s.store.PlaysInRange(ctx, window.From, window.To)
+	if err != nil {
+		return TopTitlesReport{}, fmt.Errorf("analytics: top titles plays: %w", err)
+	}
+	coverage := info.coverageAt(window, now)
+
+	// groupOf resolves the leaderboard key for one play or row: episodes
+	// group by series, everything else by item. An episode whose series row
+	// is not synced has a series id but no series name to rank under, so it
+	// is not ranked (it still counts in TotalPlays).
+	groupOf := func(itemID, seriesID, seriesName, itemName, itemType string) (string, string, string, bool) {
+		if seriesID != "" {
+			if seriesName == "" {
+				return "", "", "", false
+			}
+			return seriesID, seriesName, "Series", true
+		}
+		if itemID == "" || itemName == "" {
+			return "", "", "", false
+		}
+		return itemID, itemName, itemType, true
+	}
+
+	// Observed seconds are summed from credited samples clipped to the
+	// window by sample_at, like every other range total. Per-play observed
+	// seconds cannot be used: deduplication keeps the activity-log start
+	// and drops the matched live play, so they would read zero for exactly
+	// the plays that were tracked; whole-session durations would smear
+	// in-window and out-of-window samples across custom boundaries.
+	secondsByGroup, err := s.store.TitleWatchSecondsInRange(ctx, window.From, window.To)
+	if err != nil {
+		return TopTitlesReport{}, fmt.Errorf("analytics: top titles watch seconds: %w", err)
+	}
+
+	type group struct {
+		title   TitlePlays
+		viewers map[string]struct{}
+	}
+	groups := map[string]*group{}
+	for _, play := range plays {
+		id, name, itemType, ok := groupOf(play.ItemID, play.SeriesID, play.SeriesName, play.ItemName, play.ItemType)
+		if !ok {
+			continue
+		}
+		entry := groups[id]
+		if entry == nil {
+			entry = &group{
+				title:   TitlePlays{ID: id, Name: name, SeriesID: play.SeriesID, ItemType: itemType},
+				viewers: map[string]struct{}{},
+			}
+			groups[id] = entry
+		}
+		entry.title.Plays++
+		if play.UserID != "" {
+			entry.viewers[play.UserID] = struct{}{}
+		}
+	}
+	titles := make([]TitlePlays, 0, len(groups))
+	for _, entry := range groups {
+		entry.title.UniqueViewers = len(entry.viewers)
+		if coverage.WatchTimeStatus != WatchNotTracked {
+			observed := secondsByGroup[entry.title.ID]
+			entry.title.ObservedWatchSeconds = &observed
+		}
+		titles = append(titles, entry.title)
+	}
+	sort.Slice(titles, func(i, j int) bool {
+		if titles[i].Plays != titles[j].Plays {
+			return titles[i].Plays > titles[j].Plays
+		}
+		left, right := int64(0), int64(0)
+		if titles[i].ObservedWatchSeconds != nil {
+			left = *titles[i].ObservedWatchSeconds
+		}
+		if titles[j].ObservedWatchSeconds != nil {
+			right = *titles[j].ObservedWatchSeconds
+		}
+		if left != right {
+			return left > right
+		}
+		return titles[i].Name < titles[j].Name
+	})
+	if len(titles) > TopTitlesLimit {
+		titles = titles[:TopTitlesLimit]
+	}
+	if titles == nil {
+		titles = []TitlePlays{}
+	}
+	return TopTitlesReport{
+		Range:      label,
+		Titles:     titles,
+		TotalPlays: len(plays),
+		Coverage:   coverage,
 	}, nil
 }
 

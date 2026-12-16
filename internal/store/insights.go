@@ -154,6 +154,41 @@ func (s *Store) SeriesPlaysInRange(ctx context.Context, from, to time.Time, user
 	return head(out, analytics.SeriesPlaysLimit), nil
 }
 
+// TitleWatchSecondsInRange sums credited sample seconds per top-titles
+// group (series id for episodes, else the item id). Samples are clipped to
+// the window by sample_at — the same rule every range total follows — so a
+// session straddling a boundary contributes only its in-window seconds.
+// Grouping needs the catalog row for series_id; items no longer in the
+// catalog group under their own id and simply never rank.
+func (s *Store) TitleWatchSecondsInRange(ctx context.Context, from, to time.Time) (map[string]int64, error) {
+	rows, err := s.read.QueryContext(ctx, `
+		SELECT COALESCE(NULLIF(m.series_id, ''), s.item_id) AS group_id,
+		       COALESCE(SUM(ob.credited_seconds), 0)
+		FROM observed_samples ob
+		JOIN observed_sessions s ON s.session_key = ob.session_key
+		LEFT JOIN media_items m ON m.id = s.item_id
+		WHERE ob.sample_at >= ? AND ob.sample_at < ?
+		GROUP BY group_id`, formatSampleTime(from), formatSampleTime(to))
+	if err != nil {
+		return nil, fmt.Errorf("store: title watch seconds: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := map[string]int64{}
+	for rows.Next() {
+		var groupID string
+		var seconds int64
+		if err := rows.Scan(&groupID, &seconds); err != nil {
+			return nil, fmt.Errorf("store: scan title watch seconds: %w", err)
+		}
+		out[groupID] = seconds
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate title watch seconds: %w", err)
+	}
+	return out, nil
+}
+
 // RecentActivityForUser mirrors RecentActivity for one user: newest watches,
 // one row per play, live sessions merged onto their activity-log start.
 func (s *Store) RecentActivityForUser(ctx context.Context, userID string, limit int) ([]analytics.ActivityRow, error) {
