@@ -12,13 +12,17 @@
   `400 invalid_window`.
 - Overview's `metrics.previous` is the equal-length window immediately
   before the requested one, over the same three headline numbers. All-time
-  has no previous period and reports `previous: null`.
+  has no previous period and reports `previous: null`, and so does a range
+  whose previous window starts before the known history. Its watch time is
+  `null` unless live tracking covered that whole window.
 - Weekday/hour bucketing uses the configured IANA timezone and Go's embedded
   `time/tzdata`.
 
 ## Plays
 
 - A play is one unique playback start by one user for one item.
+- A start within two minutes of the previous start for the same user/item is a
+  restart (a track or quality change), not another play.
 - Activity-log `PlaybackStart` rows are the durable source.
 - Live observed sessions can fill recent gaps only when no activity-log start
   matches the same user/item within two minutes.
@@ -49,6 +53,11 @@
   for this; do not approximate with aggregate session totals.
 - Coverage is `not_tracked` before tracking started, `partial` when tracking or
   sampling has gaps, and `tracked` only when the full range is covered.
+
+- A sitting ends when its session leaves Jellyfin for more than two minutes.
+  The same device playing the same item later is a new observed session. When
+  sampling itself stops for longer than that, open sittings end at their last
+  sample.
 
 ## Genres
 

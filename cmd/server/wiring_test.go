@@ -284,4 +284,16 @@ func TestConnectionReporterMirrorsFailure(t *testing.T) {
 	if !view.ConnectionOK {
 		t.Fatal("connection_ok did not recover after a success")
 	}
+
+	// An unchanged result still moves "last tested".
+	if err := application.RecordConnectionTest(context.Background(), true, time.Unix(0, 0)); err != nil {
+		t.Fatalf("RecordConnectionTest: %v", err)
+	}
+	reporter.report(context.Background(), true)
+	if view, err = application.Settings(context.Background()); err != nil {
+		t.Fatalf("settings: %v", err)
+	}
+	if view.LastConnectionTestAt == nil || view.LastConnectionTestAt.Year() < 2000 {
+		t.Fatalf("last tested = %v, want the latest report", view.LastConnectionTestAt)
+	}
 }

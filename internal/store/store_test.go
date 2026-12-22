@@ -246,9 +246,9 @@ func TestObservedSamples(t *testing.T) {
 		t.Fatalf("SaveObservedSample second: %v", err)
 	}
 
-	sessions, err := s.ListActiveObservedSessions(ctx)
+	sessions, err := s.ListResumableSessions(ctx, base.Add(time.Hour))
 	if err != nil {
-		t.Fatalf("ListActiveObservedSessions: %v", err)
+		t.Fatalf("ListResumableSessions: %v", err)
 	}
 	if len(sessions) != 1 {
 		t.Fatalf("active sessions = %d, want 1", len(sessions))
@@ -300,12 +300,39 @@ func TestObservedSamples(t *testing.T) {
 		t.Fatalf("max_position_ticks after seek = %d, want 300", maxPosition)
 	}
 
-	sessions, err = s.ListActiveObservedSessions(ctx)
+	sessions, err = s.ListResumableSessions(ctx, base.Add(time.Hour))
 	if err != nil {
-		t.Fatalf("ListActiveObservedSessions after close: %v", err)
+		t.Fatalf("ListResumableSessions after close: %v", err)
 	}
 	if len(sessions) != 0 {
 		t.Fatalf("active sessions after close = %d, want 0", len(sessions))
+	}
+
+	// A just-closed session is still offered for resuming.
+	sessions, err = s.ListResumableSessions(ctx, third.SampleAt)
+	if err != nil {
+		t.Fatalf("ListResumableSessions just closed: %v", err)
+	}
+	if len(sessions) != 1 || sessions[0].IsActive {
+		t.Fatalf("resumable sessions = %#v, want the closed one", sessions)
+	}
+
+	// The sampler closes a vanished session without its player details.
+	closing := ports.ObservedSample{
+		SessionKey: "sess-1", UserID: "u1", ItemID: "i1",
+		SampleAt: third.SampleAt.Add(20 * time.Second), ObservedSeconds: 45,
+	}
+	if err := s.SaveObservedSample(ctx, closing); err != nil {
+		t.Fatalf("SaveObservedSample close: %v", err)
+	}
+	var method, device, client string
+	if err := s.read.QueryRowContext(ctx,
+		`SELECT COALESCE(play_method, ''), COALESCE(device_name, ''), COALESCE(client_name, '')
+		 FROM observed_sessions WHERE session_key = 'sess-1'`).Scan(&method, &device, &client); err != nil {
+		t.Fatalf("select closed session: %v", err)
+	}
+	if method != "DirectPlay" || device != "TV" || client != "Jellyfin Web" {
+		t.Fatalf("closing erased the player: method %q, device %q, client %q", method, device, client)
 	}
 
 	if err := s.SaveObservedSample(ctx, ports.ObservedSample{SessionKey: "sess-2"}); err == nil {
@@ -473,5 +500,53 @@ func TestConcurrentReadsWhileWriting(t *testing.T) {
 	}
 	if err := <-done; err != nil {
 		t.Fatalf("concurrent writer: %v", err)
+	}
+}
+
+func TestJobRunsArePrunedAndRecovered(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	now := time.Date(2026, 2, 20, 3, 30, 0, 0, time.UTC)
+	start := func(jobType string, at time.Time) ports.JobRun {
+		t.Helper()
+		run, err := s.StartJob(ctx, jobType, at)
+		if err != nil {
+			t.Fatalf("StartJob: %v", err)
+		}
+		return run
+	}
+
+	start("session_sample", now.Add(-JobRunRetention-time.Hour))
+	start("session_sample", now.Add(-time.Hour))
+	start("db.backup", now.Add(-JobRunRetention-time.Hour))
+	current := start("session_sample", now)
+	if err := s.FinishJob(ctx, current.ID, "complete", now, ""); err != nil {
+		t.Fatalf("FinishJob: %v", err)
+	}
+	for jobType, want := range map[string]int{"session_sample": 2, "db.backup": 1} {
+		runs, err := s.ListJobRuns(ctx, jobType, 10)
+		if err != nil {
+			t.Fatalf("ListJobRuns: %v", err)
+		}
+		if len(runs) != want {
+			t.Fatalf("%s runs = %d, want %d", jobType, len(runs), want)
+		}
+	}
+
+	if err := s.FailInterruptedJobs(ctx, now); err != nil {
+		t.Fatalf("FailInterruptedJobs: %v", err)
+	}
+	runs, err := s.ListJobRuns(ctx, "", 10)
+	if err != nil {
+		t.Fatalf("ListJobRuns: %v", err)
+	}
+	for _, run := range runs {
+		want := "failed"
+		if run.ID == current.ID {
+			want = "complete"
+		}
+		if run.Status != want || run.FinishedAt == nil {
+			t.Fatalf("run after recovery = %#v, want %s", run, want)
+		}
 	}
 }

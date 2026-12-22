@@ -29,12 +29,12 @@ func newFakeStore() *fakeStore {
 	return &fakeStore{sessions: map[string]ports.ObservedSession{}}
 }
 
-func (f *fakeStore) ListActiveObservedSessions(context.Context) ([]ports.ObservedSession, error) {
+func (f *fakeStore) ListResumableSessions(_ context.Context, closedSince time.Time) ([]ports.ObservedSession, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	out := make([]ports.ObservedSession, 0, len(f.sessions))
 	for _, s := range f.sessions {
-		if s.IsActive {
+		if s.IsActive || !s.LastSampleAt.Before(closedSince) {
 			out = append(out, s)
 		}
 	}
@@ -240,7 +240,7 @@ func TestSeekEarnsNoCreditAndKeepsBaseline(t *testing.T) {
 	if seek.CreditSeconds != 0 || seek.Credited != 0 {
 		t.Fatalf("seek credited %d seconds", seek.CreditSeconds)
 	}
-	if got := store.row(SessionKey(playing("session-1", userAda, itemMovie, 0), itemMovie)).LastPositionTicks; got != 300*jellyfin.TicksPerSecond {
+	if got := store.row(seek.Samples[0].SessionKey).LastPositionTicks; got != 300*jellyfin.TicksPerSecond {
 		t.Fatalf("baseline after seek = %d", got)
 	}
 
@@ -414,7 +414,7 @@ func TestItemSwitchStartsFreshPlay(t *testing.T) {
 	if second.Closed != 1 {
 		t.Fatalf("closed = %d, want the old item's row closed", second.Closed)
 	}
-	newKey := SessionKey(playing("session-1", userAda, itemOther, 0), itemOther)
+	newKey := second.Samples[0].SessionKey
 	if newKey == oldKey {
 		t.Fatal("item switch must change the session key")
 	}
@@ -560,5 +560,106 @@ func TestConstantsAreConservative(t *testing.T) {
 	}
 	if SeekTolerance <= 0 || SeekTolerance > 10*time.Second {
 		t.Fatalf("SeekTolerance = %s, want a small positive tolerance", SeekTolerance)
+	}
+}
+
+// sampleEach runs one tick per session list, advancing the clock between them.
+func sampleEach(t *testing.T, store ports.Store, gaps []time.Duration, ticks ...[]jellyfin.Session) []Result {
+	t.Helper()
+	clk := &clock{t0}
+	s := newSampler(store, &scriptSource{ticks: ticks}, clk.now)
+	results := make([]Result, 0, len(ticks))
+	for i := range ticks {
+		if i > 0 {
+			clk.advance(gaps[i-1])
+		}
+		res, err := s.Sample(context.Background())
+		if err != nil {
+			t.Fatalf("Sample %d: %v", i+1, err)
+		}
+		results = append(results, res)
+	}
+	return results
+}
+
+func TestReplayOnTheSameDeviceIsANewSitting(t *testing.T) {
+	store := newFakeStore()
+	tick := 20 * time.Second
+	res := sampleEach(t, store, []time.Duration{tick, tick, 24 * time.Hour, tick},
+		[]jellyfin.Session{playing("session-1", userAda, itemMovie, 0)},
+		[]jellyfin.Session{playing("session-1", userAda, itemMovie, 20)},
+		nil,
+		[]jellyfin.Session{playing("session-1", userAda, itemMovie, 20)},
+		[]jellyfin.Session{playing("session-1", userAda, itemMovie, 40)},
+	)
+	first, second := res[0].Samples[0].SessionKey, res[3].Samples[0].SessionKey
+	if first == second {
+		t.Fatalf("a replay a day later reused sitting %q", first)
+	}
+	if a, b := store.row(first).ObservedSeconds, store.row(second).ObservedSeconds; a != 20 || b != 20 {
+		t.Fatalf("sittings credited %d and %d seconds, want 20 each", a, b)
+	}
+}
+
+func TestShortDropoutContinuesTheSitting(t *testing.T) {
+	store := newFakeStore()
+	tick := 20 * time.Second
+	sampleEach(t, store, []time.Duration{tick, tick, tick, tick},
+		[]jellyfin.Session{playing("session-1", userAda, itemMovie, 0)},
+		[]jellyfin.Session{playing("session-1", userAda, itemMovie, 20)},
+		nil,
+		[]jellyfin.Session{playing("session-1", userAda, itemMovie, 60)},
+		[]jellyfin.Session{playing("session-1", userAda, itemMovie, 80)},
+	)
+	if len(store.sessions) != 1 {
+		t.Fatalf("sittings = %d, want the dropout folded into one", len(store.sessions))
+	}
+	// The dropout itself was not observed, so it earns nothing.
+	if got := store.totalSeconds(); got != 40 {
+		t.Fatalf("observed = %d, want 40", got)
+	}
+}
+
+func TestMissingPositionKeepsTheSessionOpen(t *testing.T) {
+	store := newFakeStore()
+	noPosition := playing("session-1", userAda, itemMovie, 0)
+	noPosition.PlayState.PositionTicks = nil
+	res := sampleEach(t, store, []time.Duration{20 * time.Second},
+		[]jellyfin.Session{playing("session-1", userAda, itemMovie, 10)},
+		[]jellyfin.Session{noPosition},
+	)
+	if res[1].Closed != 0 || !store.row(res[0].Samples[0].SessionKey).IsActive {
+		t.Fatalf("a missing position closed the session: %+v", res[1])
+	}
+}
+
+func TestSessionRowsFromBeforeSittingKeysResume(t *testing.T) {
+	store := newFakeStore()
+	legacy := SessionKey(playing("session-1", userAda, itemMovie, 0), itemMovie)
+	store.seed(t, legacy, ports.ObservedSession{
+		UserID: userAda, ItemID: itemMovie, IsActive: true,
+		LastSampleAt: t0.Add(-20 * time.Second), ObservedSeconds: 100,
+	})
+	sampleEach(t, store, nil, []jellyfin.Session{playing("session-1", userAda, itemMovie, 20)})
+	if got := store.row(legacy).ObservedSeconds; got != 120 {
+		t.Fatalf("legacy row observed = %d, want 120", got)
+	}
+}
+
+func TestSamplingOutageEndsTheOpenSitting(t *testing.T) {
+	store := newFakeStore()
+	tick := 20 * time.Second
+	res := sampleEach(t, store, []time.Duration{tick, 24 * time.Hour, tick},
+		[]jellyfin.Session{playing("session-1", userAda, itemMovie, 0)},
+		[]jellyfin.Session{playing("session-1", userAda, itemMovie, 20)},
+		[]jellyfin.Session{playing("session-1", userAda, itemMovie, 20)},
+		[]jellyfin.Session{playing("session-1", userAda, itemMovie, 40)},
+	)
+	if len(store.sessions) != 2 || store.totalSeconds() != 40 {
+		t.Fatalf("sittings = %+v, want two of 20 seconds", store.sessions)
+	}
+	old := store.row(res[0].Samples[0].SessionKey)
+	if old.IsActive || old.ObservedSeconds != 20 || !old.LastSampleAt.Equal(t0.Add(tick)) {
+		t.Fatalf("old sitting = %+v, want it closed where it was last seen", old)
 	}
 }

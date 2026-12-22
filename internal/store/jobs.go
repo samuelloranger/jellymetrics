@@ -13,6 +13,10 @@ import (
 // StatusRunning is the status written by StartJob.
 const StatusRunning = "running"
 
+// JobRunRetention is how long finished runs are kept. The sampler alone records
+// thousands a day, and nothing reads past the last few of each type.
+const JobRunRetention = 7 * 24 * time.Hour
+
 // StartJob records a running job and returns its bookkeeping row.
 func (s *Store) StartJob(ctx context.Context, jobType string, startedAt time.Time) (ports.JobRun, error) {
 	if jobType == "" {
@@ -37,7 +41,8 @@ func (s *Store) StartJob(ctx context.Context, jobType string, startedAt time.Tim
 	return job, nil
 }
 
-// FinishJob closes a job run. Finishing an unknown job returns ports.ErrNotFound.
+// FinishJob closes a job run and drops runs of the same type that are past
+// JobRunRetention. Finishing an unknown job returns ports.ErrNotFound.
 func (s *Store) FinishJob(ctx context.Context, id, status string, finishedAt time.Time, jobErr string) error {
 	if id == "" {
 		return errors.New("store: job id is required")
@@ -62,6 +67,25 @@ func (s *Store) FinishJob(ctx context.Context, id, status string, finishedAt tim
 	}
 	if affected == 0 {
 		return ports.ErrNotFound
+	}
+	if _, err := s.write.ExecContext(ctx, `
+		DELETE FROM job_runs
+		WHERE job_type = (SELECT job_type FROM job_runs WHERE id = ?)
+		  AND started_at < ? AND id <> ?`,
+		id, formatTime(finishedAt.Add(-JobRunRetention)), id); err != nil {
+		return fmt.Errorf("store: prune job runs after %q: %w", id, err)
+	}
+	return nil
+}
+
+// FailInterruptedJobs closes every run still marked running. Only the schedule
+// calls it, before its first run: one app instance owns job_runs, so a running
+// row at that point belongs to a process that died.
+func (s *Store) FailInterruptedJobs(ctx context.Context, at time.Time) error {
+	if _, err := s.write.ExecContext(ctx, `
+		UPDATE job_runs SET status = 'failed', finished_at = ?, error = 'interrupted by a restart'
+		WHERE status = ?`, formatTime(at), StatusRunning); err != nil {
+		return fmt.Errorf("store: fail interrupted jobs: %w", err)
 	}
 	return nil
 }

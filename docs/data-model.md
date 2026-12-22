@@ -99,6 +99,10 @@ stop rows.
   live panel can say "paused" instead of claiming someone is watching. A paused
   session stays open and keeps being sampled; only its credit stops.
 
+`session_key` is `user|session|item|@<start>`: Jellyfin's session id is stable
+per device, so the sitting's start (Unix seconds) keeps a replay on its own row.
+Rows written by earlier versions have no start suffix.
+
 Indexes: `(user_id, started_at)`, `(item_id, started_at)`, `(is_active)`.
 
 ### `history_import_state`
@@ -163,6 +167,9 @@ movie stores an `item` row.
 - `metadata_json TEXT NOT NULL DEFAULT '{}'`
 
 Index: `(job_type, started_at)`.
+
+Finishing a run deletes runs of the same type older than seven days. Runs still
+marked `running` when the schedule starts are closed as `failed`.
 
 ## Secrets
 

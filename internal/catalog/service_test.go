@@ -58,7 +58,7 @@ func (f *fakeCatalogStore) UpsertCatalogItems(_ context.Context, items []store.C
 	return len(items), nil
 }
 
-func (f *fakeCatalogStore) MediaFacts(context.Context) ([]quality.Media, error) {
+func (f *fakeCatalogStore) MediaFacts(context.Context, time.Time) ([]quality.Media, error) {
 	return f.facts, f.factsErr
 }
 
@@ -226,7 +226,7 @@ func TestSyncRequiresDependencies(t *testing.T) {
 
 func TestJobs(t *testing.T) {
 	storeFake := newFakeCatalogStore()
-	source := &fakeSource{}
+	source := &fakeSource{users: []jellyfin.User{{ID: "admin"}}}
 	service := &Service{Store: storeFake, Source: source, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 
 	jobList := service.Jobs()
@@ -335,7 +335,7 @@ func TestCatalogViewerPrefersAnUnfilteredAdministrator(t *testing.T) {
 	}
 }
 
-func TestSyncListsWithoutAViewerWhenUsersFail(t *testing.T) {
+func TestSyncWithoutAViewerKeepsThePreviousSync(t *testing.T) {
 	storeFake := newFakeCatalogStore()
 	source := &fakeSource{
 		usersErr: errors.New("forbidden"),
@@ -347,8 +347,11 @@ func TestSyncListsWithoutAViewerWhenUsersFail(t *testing.T) {
 		PageSize: 2,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
-	if _, err := service.Sync(context.Background()); err != nil {
-		t.Fatalf("Sync: %v", err)
+	if _, err := service.Sync(context.Background()); err == nil {
+		t.Fatal("Sync claimed a partial listing was complete")
+	}
+	if stamp, err := storeFake.GetSetting(context.Background(), SettingCatalogSyncedAt); !errors.Is(err, ports.ErrNotFound) {
+		t.Fatalf("sync stamp = %q, %v, want none", stamp, err)
 	}
 	if len(source.calls) != 1 || source.calls[0].UserID != "" {
 		t.Fatalf("calls = %#v, want one unscoped call", source.calls)

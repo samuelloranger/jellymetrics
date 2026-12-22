@@ -86,6 +86,18 @@ func (f *fakeStore) FinishJob(_ context.Context, id, status string, finishedAt t
 	return nil
 }
 
+func (f *fakeStore) FailInterruptedJobs(_ context.Context, at time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for id, run := range f.runs {
+		if run.Status == StatusRunning {
+			run.Status, run.FinishedAt = StatusFailed, &at
+			f.runs[id] = run
+		}
+	}
+	return nil
+}
+
 func (f *fakeStore) startCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()

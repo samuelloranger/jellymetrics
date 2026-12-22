@@ -47,7 +47,7 @@ type Store interface {
 	GetSetting(ctx context.Context, key string) (string, error)
 	SetSetting(ctx context.Context, key, value string) error
 	UpsertCatalogItems(ctx context.Context, items []store.CatalogItem, seenAt time.Time) (int, error)
-	MediaFacts(ctx context.Context) ([]quality.Media, error)
+	MediaFacts(ctx context.Context, seenSince time.Time) ([]quality.Media, error)
 	ReplaceQualityFindings(ctx context.Context, findings []quality.Finding, ruleVersion string, updatedAt time.Time) error
 }
 
@@ -160,19 +160,27 @@ func (s *Service) Sync(ctx context.Context) (Result, error) {
 	}
 
 	// Counts are a cheap integrity check; a mismatch is logged, not fatal.
+	serverTotal := 0
 	counts, err := s.Source.ItemsCounts(ctx)
 	if err != nil {
 		s.logger().Warn("catalog: item counts failed", "error", err)
 	} else {
 		res.ServerCounts = counts
-		serverTotal := counts.MovieCount + counts.EpisodeCount + counts.SeriesCount
+		serverTotal = counts.MovieCount + counts.EpisodeCount + counts.SeriesCount
 		if serverTotal > 0 && res.Items < serverTotal {
 			s.logger().Warn("catalog: sync read fewer items than the server reports",
 				"synced", res.Items, "server", serverTotal)
 		}
 	}
 
-	facts, err := s.Store.MediaFacts(ctx)
+	// Counts and findings treat items this sync did not see as gone. A listing
+	// known to be partial must not make that claim: keep the previous stamp and
+	// findings. The names it did bring back are already saved.
+	if viewer == "" || (res.Items == 0 && serverTotal > 0) {
+		return res, errors.New("catalog: the listing was partial, keeping the previous sync")
+	}
+
+	facts, err := s.Store.MediaFacts(ctx, now)
 	if err != nil {
 		return res, fmt.Errorf("catalog: load quality facts: %w", err)
 	}

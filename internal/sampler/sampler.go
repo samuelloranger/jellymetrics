@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,6 +35,14 @@ const (
 	// of wall time (player buffering, rounding) before an advance is treated as
 	// a seek. Anything beyond it earns no credit at all.
 	SeekTolerance = 5 * time.Second
+
+	// ResumeWindow is how soon a vanished session must reappear to continue the
+	// same sitting. It matches the two-minute play dedupe window: past it,
+	// playing the item again is a new watch.
+	ResumeWindow = 2 * time.Minute
+
+	// sittingMarker separates a session key from the start of its sitting.
+	sittingMarker = "|@"
 
 	// sessionKeySeparator cannot appear in a Jellyfin id.
 	sessionKeySeparator = "|"
@@ -98,9 +107,12 @@ func (s *Sampler) logger() *slog.Logger {
 	return slog.Default()
 }
 
-// SessionKey identifies one play: the session, the user and the item. When a
-// session switches item the key changes, so the old row closes and the new play
-// starts without inheriting a position baseline.
+// SessionKey identifies what a player is showing: the session, the user and the
+// item. When a session switches item the key changes, so the old row closes and
+// the new play starts without inheriting a position baseline.
+//
+// Jellyfin derives the session id from the device, so this key repeats every
+// time the same device plays the same item; sittingKey tells those apart.
 func SessionKey(sess jellyfin.Session, itemID string) string {
 	parts := []string{sess.UserID, sess.ID, itemID}
 	if sess.ID == "" {
@@ -117,24 +129,50 @@ func SessionKey(sess jellyfin.Session, itemID string) string {
 	return strings.Join(parts, sessionKeySeparator)
 }
 
+// sittingKey is the stored key of one sitting: the session key plus its start.
+func sittingKey(sessionKey string, startedAt time.Time) string {
+	return sessionKey + sittingMarker + strconv.FormatInt(startedAt.Unix(), 10)
+}
+
+// sessionKeyOf strips the sitting start from a stored key. Rows written before
+// sittings had their own key are returned unchanged.
+func sessionKeyOf(stored string) string {
+	at := strings.LastIndex(stored, sittingMarker)
+	if at < 0 {
+		return stored
+	}
+	if _, err := strconv.ParseInt(stored[at+len(sittingMarker):], 10, 64); err != nil {
+		return stored
+	}
+	return stored[:at]
+}
+
 // Sample reads /Sessions once, credits valid advances and persists one row per
 // session. Sessions that vanished since the previous tick are closed.
 func (s *Sampler) Sample(ctx context.Context) (Result, error) {
 	now := s.now()
 	res := Result{SampledAt: now}
 
-	previous, err := s.Store.ListActiveObservedSessions(ctx)
+	previous, err := s.Store.ListResumableSessions(ctx, now.Add(-ResumeWindow))
 	if err != nil {
-		return res, fmt.Errorf("sampler: load active sessions: %w", err)
+		return res, fmt.Errorf("sampler: load resumable sessions: %w", err)
 	}
-	prevByKey := make(map[string]ports.ObservedSession, len(previous))
-	for _, p := range previous {
-		prevByKey[p.SessionKey] = p
-	}
-
 	sessions, err := s.Source.Sessions(ctx)
 	if err != nil {
 		return res, fmt.Errorf("sampler: list jellyfin sessions: %w", err)
+	}
+
+	prevByKey := make(map[string]ports.ObservedSession, len(previous))
+	for _, p := range previous {
+		if p.IsActive && now.Sub(p.LastSampleAt) > ResumeWindow {
+			// Sampling stopped while this was open, so nobody saw it end. Close it
+			// where it was last seen instead of letting a later watch extend it.
+			if err := s.closeSession(ctx, &res, p, p.LastSampleAt); err != nil {
+				return res, err
+			}
+			continue
+		}
+		prevByKey[sessionKeyOf(p.SessionKey)] = p
 	}
 
 	seen := make(map[string]struct{}, len(sessions))
@@ -147,20 +185,25 @@ func (s *Sampler) Sample(ctx context.Context) (Result, error) {
 			// business (plugin sessions, server-side notifications).
 			continue
 		}
+		sessionKey := SessionKey(sess, sess.NowPlayingItem.ID)
+		seen[sessionKey] = struct{}{}
 		if sess.PlayState.PositionTicks == nil {
 			// No position means no observable progress. Leave the existing row
 			// alone rather than closing a session that is probably still open.
 			continue
 		}
-		key := SessionKey(sess, sess.NowPlayingItem.ID)
-		seen[key] = struct{}{}
+		prev, known := prevByKey[sessionKey]
+		key := prev.SessionKey
+		if !known {
+			key = sittingKey(sessionKey, now)
+		}
 		res.Considered++
 
 		// First sighting of this session: record what is playing, so a play of
 		// an item the daily catalog sync has not reached still has a name and a
 		// show instead of rendering as "Unknown item". Naming is cosmetic, so a
 		// failure never costs the sample.
-		if _, known := prevByKey[key]; !known {
+		if !known {
 			if err := s.Store.EnsureMediaItem(ctx, ports.MediaItemStub{
 				ID:         sess.NowPlayingItem.ID,
 				Name:       sess.NowPlayingItem.Name,
@@ -174,9 +217,9 @@ func (s *Sampler) Sample(ctx context.Context) (Result, error) {
 		}
 
 		position := *sess.PlayState.PositionTicks
-		credit := creditFor(prevByKey[key], now, position, sess, s.maxGap(), s.seekTolerance())
+		credit := creditFor(prev, now, position, sess, s.maxGap(), s.seekTolerance())
 
-		previousTotal := prevByKey[key].ObservedSeconds
+		previousTotal := prev.ObservedSeconds
 		if previousTotal < 0 {
 			previousTotal = 0
 		}
@@ -205,32 +248,40 @@ func (s *Sampler) Sample(ctx context.Context) (Result, error) {
 		}
 	}
 
-	// Close rows whose session is gone. The store keys on the session key, so a
-	// zero-credit inactive sample is the close signal.
-	for key, prev := range prevByKey {
-		if _, ok := seen[key]; ok {
+	// Close rows whose session is gone.
+	for sessionKey, prev := range prevByKey {
+		if _, ok := seen[sessionKey]; ok || !prev.IsActive {
 			continue
 		}
-		closeSample := ports.ObservedSample{
-			SessionKey:      key,
-			UserID:          prev.UserID,
-			ItemID:          prev.ItemID,
-			SampleAt:        now,
-			PositionTicks:   prev.LastPositionTicks,
-			ObservedSeconds: prev.ObservedSeconds,
-			Active:          false,
+		if err := s.closeSession(ctx, &res, prev, now); err != nil {
+			return res, err
 		}
-		if err := s.Store.SaveObservedSample(ctx, closeSample); err != nil {
-			return res, fmt.Errorf("sampler: close session %s: %w", key, err)
-		}
-		res.Samples = append(res.Samples, closeSample)
-		res.Closed++
 	}
 
 	if res.Considered == 0 && res.Closed == 0 {
 		s.logger().Debug("sampler: no live playback")
 	}
 	return res, nil
+}
+
+// closeSession marks prev ended at the given instant. The store keys on the
+// session key, so a zero-credit inactive sample is the close signal.
+func (s *Sampler) closeSession(ctx context.Context, res *Result, prev ports.ObservedSession, at time.Time) error {
+	closeSample := ports.ObservedSample{
+		SessionKey:      prev.SessionKey,
+		UserID:          prev.UserID,
+		ItemID:          prev.ItemID,
+		SampleAt:        at,
+		PositionTicks:   prev.LastPositionTicks,
+		ObservedSeconds: prev.ObservedSeconds,
+		Active:          false,
+	}
+	if err := s.Store.SaveObservedSample(ctx, closeSample); err != nil {
+		return fmt.Errorf("sampler: close session %s: %w", prev.SessionKey, err)
+	}
+	res.Samples = append(res.Samples, closeSample)
+	res.Closed++
+	return nil
 }
 
 // creditFor applies the observed-time rule to one consecutive pair.

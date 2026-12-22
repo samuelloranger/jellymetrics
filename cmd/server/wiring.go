@@ -198,25 +198,14 @@ func (w *ingestionWiring) Runner() *jobs.Runner {
 	return w.runner
 }
 
-// connectionReporter mirrors Jellyfin reachability into app_settings, writing
-// only on change so a healthy server costs no writes.
+// connectionReporter mirrors Jellyfin reachability into app_settings after every
+// job that talks to it, so "last tested" is the last real contact.
 type connectionReporter struct {
 	application *app.App
 	logger      *slog.Logger
-
-	mu   sync.Mutex
-	last *bool
 }
 
 func (r *connectionReporter) report(ctx context.Context, ok bool) {
-	r.mu.Lock()
-	if r.last != nil && *r.last == ok {
-		r.mu.Unlock()
-		return
-	}
-	r.last = &ok
-	r.mu.Unlock()
-
 	// The job context may be cancelled by a timeout; the status still needs to
 	// land, so detach from cancellation but keep a short bound.
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)

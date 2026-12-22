@@ -108,7 +108,7 @@ func (f *fakeStore) InsertHistoryGap(_ context.Context, gap ports.HistoryGap) er
 	return nil
 }
 
-func (f *fakeStore) ListActiveObservedSessions(context.Context) ([]ports.ObservedSession, error) {
+func (f *fakeStore) ListResumableSessions(context.Context, time.Time) ([]ports.ObservedSession, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	out := make([]ports.ObservedSession, 0, len(f.sessions))
@@ -158,6 +158,8 @@ func (f *fakeStore) FinishJob(_ context.Context, id, status string, finishedAt t
 	}
 	return fmt.Errorf("unknown run %q", id)
 }
+
+func (f *fakeStore) FailInterruptedJobs(context.Context, time.Time) error { return nil }
 
 func (f *fakeStore) seedState(state ports.HistoryImportState) {
 	f.mu.Lock()

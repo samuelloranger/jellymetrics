@@ -16,9 +16,9 @@ import (
 	"github.com/samuelloranger/jellymetrics/internal/quality"
 )
 
-// PlayDedupeWindow is how close a live observed session must be to an
-// activity-log start (same user, same item) before the live row is considered
-// the same play. docs/analytics-rules.md specifies two minutes.
+// PlayDedupeWindow is how close two starts by the same user for the same item
+// must be to count as one play, whether both come from the activity log or one
+// is a live observed session. docs/analytics-rules.md specifies two minutes.
 const PlayDedupeWindow = 2 * time.Minute
 
 // rangeTimestampFormat matches SQLite's strftime('%Y-%m-%dT%H:%M:%f', …)
@@ -38,7 +38,8 @@ func rangeBound(t time.Time) string { return t.UTC().Format(rangeTimestampFormat
 // PlaysInRange returns unique playback starts in [from, to), merging the
 // activity log with live observed sessions. A live session is dropped when an
 // activity-log start for the same user and item sits within the dedupe window,
-// so a play observed both ways counts once.
+// so a play observed both ways counts once. Activity-log restarts inside that
+// window collapse onto the first start.
 func (s *Store) PlaysInRange(ctx context.Context, from, to time.Time) ([]analytics.Play, error) {
 	lookback := from.Add(-PlayDedupeWindow)
 	activityStarts, err := s.activityStarts(ctx, &lookback, &to, 0)
@@ -52,8 +53,9 @@ func (s *Store) PlaysInRange(ctx context.Context, from, to time.Time) ([]analyti
 	kept := dedupeLivePlays(activityStarts, live)
 
 	plays := make([]analytics.Play, 0, len(activityStarts)+len(kept))
-	for _, play := range activityStarts {
-		if !play.StartAt.Before(from) {
+	roots := playRoots(activityStarts)
+	for i, play := range activityStarts {
+		if roots[i] == i && !play.StartAt.Before(from) {
 			plays = append(plays, play)
 		}
 	}
@@ -275,22 +277,38 @@ func (s *Store) ListHistoryGaps(ctx context.Context) ([]ports.HistoryGap, error)
 	return gaps, nil
 }
 
-// CatalogCounts reads the library aggregate and metadata coverage.
+// CatalogCounts reads the library aggregate and metadata coverage. Items the last
+// completed sync did not see have left the server: their rows only stay to name
+// old plays, so they are not counted.
 func (s *Store) CatalogCounts(ctx context.Context) (analytics.CatalogCounts, error) {
 	var counts analytics.CatalogCounts
-	err := s.read.QueryRowContext(ctx, `
+	var syncedSince time.Time
+	raw, err := s.GetSetting(ctx, "catalog_synced_at")
+	if err != nil && !errors.Is(err, ports.ErrNotFound) {
+		return analytics.CatalogCounts{}, fmt.Errorf("store: read catalog sync time: %w", err)
+	}
+	if parsed, err := time.Parse(time.RFC3339, raw); err == nil {
+		syncedSince = parsed.UTC()
+		counts.LastSyncedAtValue = &syncedSince
+	}
+	inLibrary := tsExpr("last_seen_at") + " >= ?"
+	since := rangeBound(syncedSince)
+
+	err = s.read.QueryRowContext(ctx, `
 		SELECT COUNT(*),
 		       COALESCE(SUM(CASE WHEN width > 0 THEN 1 ELSE 0 END), 0),
 		       COALESCE(SUM(CASE WHEN video_bitrate > 0 THEN 1 ELSE 0 END), 0)
-		FROM media_items`).Scan(&counts.Total, &counts.ResolutionKnown, &counts.BitrateKnown)
+		FROM media_items
+		WHERE `+inLibrary, since).Scan(&counts.Total, &counts.ResolutionKnown, &counts.BitrateKnown)
 	if err != nil {
 		return analytics.CatalogCounts{}, fmt.Errorf("store: count catalog: %w", err)
 	}
 
 	typeRows, err := s.read.QueryContext(ctx, `
 		SELECT type, COUNT(*) FROM media_items
+		WHERE `+inLibrary+`
 		GROUP BY type
-		ORDER BY COUNT(*) DESC, type`)
+		ORDER BY COUNT(*) DESC, type`, since)
 	if err != nil {
 		return analytics.CatalogCounts{}, fmt.Errorf("store: count catalog by type: %w", err)
 	}
@@ -319,7 +337,8 @@ func (s *Store) CatalogCounts(ctx context.Context) (analytics.CatalogCounts, err
 		       END AS resolution,
 		       COUNT(*)
 		FROM media_items
-		GROUP BY resolution`)
+		WHERE `+inLibrary+`
+		GROUP BY resolution`, since)
 	if err != nil {
 		return analytics.CatalogCounts{}, fmt.Errorf("store: count catalog by resolution: %w", err)
 	}
@@ -345,14 +364,6 @@ func (s *Store) CatalogCounts(ctx context.Context) (analytics.CatalogCounts, err
 		}
 	}
 
-	if raw, err := s.GetSetting(ctx, "catalog_synced_at"); err == nil && raw != "" {
-		if parsed, err := time.Parse(time.RFC3339, raw); err == nil {
-			parsed = parsed.UTC()
-			counts.LastSyncedAtValue = &parsed
-		}
-	} else if err != nil && !errors.Is(err, ports.ErrNotFound) {
-		return analytics.CatalogCounts{}, fmt.Errorf("store: read catalog sync time: %w", err)
-	}
 	return counts, nil
 }
 
@@ -419,13 +430,14 @@ func (s *Store) QualityFindings(ctx context.Context) ([]quality.Finding, error) 
 }
 
 // MediaFacts returns items the quality rules can evaluate: a known positive
-// width is the precondition for both versioned rules.
-func (s *Store) MediaFacts(ctx context.Context) ([]quality.Media, error) {
+// width is the precondition for both versioned rules. Items last seen before
+// seenSince have left the library and are not worth reviewing.
+func (s *Store) MediaFacts(ctx context.Context, seenSince time.Time) ([]quality.Media, error) {
 	rows, err := s.read.QueryContext(ctx, `
 		SELECT id, name, type, width, COALESCE(height, 0),
 		       COALESCE(video_bitrate, 0), COALESCE(video_codec, ''), COALESCE(container, '')
 		FROM media_items
-		WHERE width IS NOT NULL AND width > 0`)
+		WHERE width IS NOT NULL AND width > 0 AND `+tsExpr("last_seen_at")+` >= ?`, rangeBound(seenSince))
 	if err != nil {
 		return nil, fmt.Errorf("store: list media facts: %w", err)
 	}
@@ -667,6 +679,37 @@ func (s *Store) livePlays(ctx context.Context, from, to *time.Time, limit int) (
 	return plays, nil
 }
 
+// playRoots maps every activity-log start to the index of the start that opens
+// its play. Jellyfin logs a new start when a player restarts the stream (a track
+// or quality change), so a start within PlayDedupeWindow of the previous one for
+// the same user and item continues that play. Comparing with the immediately
+// previous start keeps the answer independent of the range being read, as long
+// as the caller looks back one window.
+func playRoots(starts []analytics.Play) []int {
+	order := make([]int, len(starts))
+	roots := make([]int, len(starts))
+	for i := range starts {
+		order[i], roots[i] = i, i
+	}
+	sort.SliceStable(order, func(a, b int) bool {
+		return starts[order[a]].StartAt.Before(starts[order[b]].StartAt)
+	})
+	type playKey struct{ user, item string }
+	last := map[playKey]int{}
+	for _, i := range order {
+		key := playKey{starts[i].UserID, starts[i].ItemID}
+		if key.user == "" || key.item == "" {
+			continue
+		}
+		if previous, ok := last[key]; ok &&
+			starts[i].StartAt.Sub(starts[previous].StartAt) <= PlayDedupeWindow {
+			roots[i] = roots[previous]
+		}
+		last[key] = i
+	}
+	return roots
+}
+
 // dedupeLivePlays drops a live play when an activity-log start for the same
 // user and item falls inside the dedupe window.
 func dedupeLivePlays(activityStarts, live []analytics.Play) []analytics.Play {
@@ -837,9 +880,11 @@ func (a watchAgg) applyTo(row *analytics.ActivityRow) {
 // mergeWatchRows turns activity starts and live sessions into one row per
 // watch. A live session joins the closest start by the same user for the same
 // item inside the dedupe window instead of becoming its own row; unmatched
-// live sessions stand alone. Starts with no live session stay historical:
-// status unknown, no duration, nothing inferred.
+// live sessions stand alone. Restarts collapse onto the start that opened the
+// play, along with their live sessions. Starts with no live session stay
+// historical: status unknown, no duration, nothing inferred.
 func mergeWatchRows(starts, live []analytics.Play) []analytics.ActivityRow {
+	roots := playRoots(starts)
 	matched := make([]*watchAgg, len(starts))
 	unmatched := make([]analytics.Play, 0, len(live))
 	for _, candidate := range live {
@@ -862,6 +907,7 @@ func mergeWatchRows(starts, live []analytics.Play) []analytics.ActivityRow {
 			unmatched = append(unmatched, candidate)
 			continue
 		}
+		best = roots[best]
 		if matched[best] == nil {
 			agg := watchAgg{}
 			matched[best] = &agg
@@ -871,6 +917,9 @@ func mergeWatchRows(starts, live []analytics.Play) []analytics.ActivityRow {
 
 	rows := make([]analytics.ActivityRow, 0, len(starts)+len(unmatched))
 	for i, start := range starts {
+		if roots[i] != i {
+			continue
+		}
 		row := playToActivityRow(start)
 		if matched[i] != nil {
 			matched[i].applyTo(&row)
