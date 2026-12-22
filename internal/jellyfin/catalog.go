@@ -17,8 +17,8 @@ type CatalogQuery struct {
 	// IncludeItemTypes is a CSV such as "Movie,Episode,Series".
 	IncludeItemTypes string
 	// UserID scopes the listing to one user's library view. Jellyfin 12 does
-	// not answer the same question without it: an unscoped GET /Items listed
-	// 341 of 827 movies here and leaked BoxSets past IncludeItemTypes.
+	// not answer the same question without it: an unscoped GET /Items lists
+	// only part of the library and leaks BoxSets past IncludeItemTypes.
 	UserID string
 }
 

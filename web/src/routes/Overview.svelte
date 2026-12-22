@@ -99,7 +99,7 @@
   const watchDelta = $derived.by(() => {
     if (!data) return null
     const previous = data.metrics.previous
-    if (!previous || previous.observed_watch_seconds <= 0) return null
+    if (!previous?.observed_watch_seconds) return null
     return deltaCaption(
       data.metrics.observed_watch_seconds,
       previous.observed_watch_seconds,

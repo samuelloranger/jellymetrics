@@ -60,6 +60,19 @@ func (s *Service) loadContext(ctx context.Context) (contextInfo, error) {
 	return info, nil
 }
 
+// historyFloor is the oldest instant the app knows anything about: the oldest
+// imported entry, else the tracking start, else Epoch.
+func (info contextInfo) historyFloor() time.Time {
+	switch {
+	case info.state.OldestEntryAt != nil:
+		return *info.state.OldestEntryAt
+	case info.trackingStarted != nil:
+		return *info.trackingStarted
+	default:
+		return Epoch
+	}
+}
+
 // loadLocation resolves the configured IANA zone, falling back to UTC.
 func loadLocation(name string) (*time.Location, string) {
 	loc, err := time.LoadLocation(name)

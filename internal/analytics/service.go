@@ -33,8 +33,7 @@ func (s *Service) now() time.Time {
 }
 
 // resolveWindow loads the persisted context once and evaluates the request
-// against it. The all-time floor is the oldest imported entry when history
-// bounds exist, else the tracking start, else Epoch.
+// against it.
 func (s *Service) resolveWindow(ctx context.Context, req RangeRequest) (Window, string, contextInfo, time.Time, error) {
 	now := s.now()
 	if err := ValidateRangeRequest(req); err != nil {
@@ -44,13 +43,7 @@ func (s *Service) resolveWindow(ctx context.Context, req RangeRequest) (Window, 
 	if err != nil {
 		return Window{}, "", contextInfo{}, now, err
 	}
-	floor := Epoch
-	if info.state.OldestEntryAt != nil {
-		floor = *info.state.OldestEntryAt
-	} else if info.trackingStarted != nil {
-		floor = *info.trackingStarted
-	}
-	window, label, err := ResolveRangeWindow(req, now, floor)
+	window, label, err := ResolveRangeWindow(req, now, info.historyFloor())
 	if err != nil {
 		return Window{}, "", info, now, err
 	}
@@ -99,11 +92,13 @@ func (s *Service) Overview(ctx context.Context, req RangeRequest) (Overview, err
 	}
 
 	// Previous-period comparison: the equal-length window immediately before
-	// this one, over the same three headline numbers. All-time has none.
+	// this one, over the same three headline numbers. All-time has none, and
+	// neither does a window whose predecessor starts before the known history:
+	// comparing against a half-empty period would invent growth.
 	var previous *PeriodMetrics
 	if label != string(RangeAll) {
-		if prevWindow, ok := window.Previous(); ok {
-			previous, err = s.periodMetrics(ctx, prevWindow)
+		if prevWindow, ok := window.Previous(); ok && !prevWindow.From.Before(info.historyFloor()) {
+			previous, err = s.periodMetrics(ctx, prevWindow, info.trackingStarted)
 			if err != nil {
 				return Overview{}, err
 			}
@@ -125,15 +120,20 @@ func (s *Service) Overview(ctx context.Context, req RangeRequest) (Overview, err
 	}, nil
 }
 
-// periodMetrics reads the three headline numbers for one window.
-func (s *Service) periodMetrics(ctx context.Context, window Window) (*PeriodMetrics, error) {
+// periodMetrics reads the three headline numbers for one window. Watch time is
+// nil unless tracking covered the whole window.
+func (s *Service) periodMetrics(ctx context.Context, window Window, tracking *time.Time) (*PeriodMetrics, error) {
 	plays, err := s.store.PlaysInRange(ctx, window.From, window.To)
 	if err != nil {
 		return nil, fmt.Errorf("analytics: previous period plays: %w", err)
 	}
-	watched, err := s.store.WatchedSecondsInRange(ctx, window.From, window.To)
-	if err != nil {
-		return nil, fmt.Errorf("analytics: previous period watch time: %w", err)
+	var watched *int64
+	if tracking != nil && !window.From.Before(*tracking) {
+		seconds, err := s.store.WatchedSecondsInRange(ctx, window.From, window.To)
+		if err != nil {
+			return nil, fmt.Errorf("analytics: previous period watch time: %w", err)
+		}
+		watched = &seconds
 	}
 	viewers, err := s.store.CountActiveViewers(ctx, window.From, window.To)
 	if err != nil {

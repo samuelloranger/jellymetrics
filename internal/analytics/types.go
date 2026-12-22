@@ -181,7 +181,7 @@ type PodiumEntry struct {
 // previous-period comparison on /overview. From/To bound that window.
 type PeriodMetrics struct {
 	Plays                int
-	ObservedWatchSeconds int64
+	ObservedWatchSeconds *int64
 	ActiveViewers        int
 	From                 time.Time
 	To                   time.Time

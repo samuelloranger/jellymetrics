@@ -47,7 +47,7 @@ type Store interface {
 	GetSetting(ctx context.Context, key string) (string, error)
 	SetSetting(ctx context.Context, key, value string) error
 	UpsertCatalogItems(ctx context.Context, items []store.CatalogItem, seenAt time.Time) (int, error)
-	MediaFacts(ctx context.Context) ([]quality.Media, error)
+	MediaFacts(ctx context.Context, seenSince time.Time) ([]quality.Media, error)
 	ReplaceQualityFindings(ctx context.Context, findings []quality.Finding, ruleVersion string, updatedAt time.Time) error
 }
 
@@ -172,7 +172,7 @@ func (s *Service) Sync(ctx context.Context) (Result, error) {
 		}
 	}
 
-	facts, err := s.Store.MediaFacts(ctx)
+	facts, err := s.Store.MediaFacts(ctx, now)
 	if err != nil {
 		return res, fmt.Errorf("catalog: load quality facts: %w", err)
 	}

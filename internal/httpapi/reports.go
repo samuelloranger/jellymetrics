@@ -77,7 +77,7 @@ type overviewMetricsDTO struct {
 // periodMetricsDTO is the previous equal-length window's headline numbers.
 type periodMetricsDTO struct {
 	Plays                int    `json:"plays"`
-	ObservedWatchSeconds int64  `json:"observed_watch_seconds"`
+	ObservedWatchSeconds *int64 `json:"observed_watch_seconds"`
 	ActiveViewers        int    `json:"active_viewers"`
 	From                 string `json:"from"`
 	To                   string `json:"to"`

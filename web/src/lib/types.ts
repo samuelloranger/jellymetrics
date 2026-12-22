@@ -84,7 +84,7 @@ export type OverviewResponse = {
     // Previous equal-length window; null for all-time, which has none.
     previous: {
       plays: number
-      observed_watch_seconds: number
+      observed_watch_seconds: number | null
       active_viewers: number
       from: string
       to: string

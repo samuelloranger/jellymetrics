@@ -58,7 +58,7 @@ func (f *fakeCatalogStore) UpsertCatalogItems(_ context.Context, items []store.C
 	return len(items), nil
 }
 
-func (f *fakeCatalogStore) MediaFacts(context.Context) ([]quality.Media, error) {
+func (f *fakeCatalogStore) MediaFacts(context.Context, time.Time) ([]quality.Media, error) {
 	return f.facts, f.factsErr
 }
 

@@ -67,10 +67,12 @@ type OverviewResponse = {
     plays: number;
     observed_watch_seconds: number;
     active_viewers: number;
-    // Previous equal-length window; null for all-time.
+    // Previous equal-length window; null for all-time and when it starts
+    // before the known history.
     previous: {
       plays: number;
-      observed_watch_seconds: number;
+      // null unless live tracking covered the whole previous window.
+      observed_watch_seconds: number | null;
       active_viewers: number;
       from: string;
       to: string;
@@ -345,6 +347,9 @@ type CatalogResponse = {
   last_synced_at?: string;
 };
 ```
+
+Counts cover the items the last completed sync saw. Items that left the server
+keep their row, so old plays keep a name, but are not counted.
 
 ## Quality
 

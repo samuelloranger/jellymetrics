@@ -36,6 +36,9 @@ const (
 	StatusFailed   = "failed"
 )
 
+// finishTimeout bounds the write that closes a run.
+const finishTimeout = 5 * time.Second
+
 // Job is one schedulable unit of work.
 type Job struct {
 	// Type is the stable job identifier written to job_runs.
@@ -149,6 +152,10 @@ func (r *Runner) Start(ctx context.Context) error {
 	r.cancel = cancel
 	order := append([]string(nil), r.order...)
 	r.mu.Unlock()
+
+	if err := r.Store.FailInterruptedJobs(runCtx, r.now()); err != nil {
+		r.logger().Warn("jobs: could not close interrupted runs", "error", err)
+	}
 
 	for _, name := range order {
 		r.mu.Lock()
@@ -346,9 +353,11 @@ func (r *Runner) execute(ctx context.Context, st *jobState, run ports.JobRun) po
 	run.FinishedAt = &finishedAt
 	run.Error = errText
 
-	// Bookkeeping uses the parent context: a timed-out run must still be marked
-	// failed in job_runs.
-	if err := r.Store.FinishJob(ctx, run.ID, status, finishedAt, errText); err != nil {
+	// A timed-out run, or one cut short by shutdown, must still be closed in
+	// job_runs, so this write outlives both contexts.
+	finishCtx, cancelFinish := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
+	defer cancelFinish()
+	if err := r.Store.FinishJob(finishCtx, run.ID, status, finishedAt, errText); err != nil {
 		r.logger().Error("jobs: could not record job finish", "job", st.job.Type, "error", err)
 	}
 

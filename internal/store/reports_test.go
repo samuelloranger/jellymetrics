@@ -290,7 +290,7 @@ func TestActivityAndQualityRowsCarrySeriesName(t *testing.T) {
 		t.Fatalf("movie series name = %q, want empty", got)
 	}
 
-	facts, err := s.MediaFacts(ctx)
+	facts, err := s.MediaFacts(ctx, time.Time{})
 	if err != nil {
 		t.Fatalf("MediaFacts: %v", err)
 	}
@@ -449,7 +449,7 @@ func TestCatalogCountsAndQualityReads(t *testing.T) {
 		t.Fatalf("by resolution = %#v", counts.ByResolution)
 	}
 
-	facts, err := s.MediaFacts(ctx)
+	facts, err := s.MediaFacts(ctx, time.Time{})
 	if err != nil {
 		t.Fatalf("MediaFacts: %v", err)
 	}
@@ -496,6 +496,21 @@ func TestCatalogCountsAndQualityReads(t *testing.T) {
 	}
 	if version != quality.RulesVersion {
 		t.Fatalf("version = %q", version)
+	}
+
+	// Once a later sync no longer sees an item, it stops counting.
+	resynced := synced.Add(24 * time.Hour)
+	if _, err := s.UpsertCatalogItems(ctx, items[:1], resynced); err != nil {
+		t.Fatalf("UpsertCatalogItems resync: %v", err)
+	}
+	if err := s.SetSetting(ctx, "catalog_synced_at", resynced.Format(time.RFC3339)); err != nil {
+		t.Fatalf("SetSetting: %v", err)
+	}
+	if counts, err = s.CatalogCounts(ctx); err != nil || counts.Total != 1 || len(counts.ByType) != 1 || len(counts.ByResolution) != 1 {
+		t.Fatalf("counts after removal = %#v, %v", counts, err)
+	}
+	if facts, err = s.MediaFacts(ctx, resynced); err != nil || len(facts) != 1 {
+		t.Fatalf("facts after removal = %#v, %v", facts, err)
 	}
 
 	// Replacing findings removes stale rows rather than accumulating them.
@@ -718,5 +733,63 @@ func TestActivityRowsCarrySeriesIDForEpisodes(t *testing.T) {
 		if row.ItemID == "ep-gone" && row.SeriesName != "" {
 			t.Fatalf("ep-gone series name = %q, want empty", row.SeriesName)
 		}
+	}
+}
+
+func TestRestartsWithinTheWindowAreOnePlay(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	base := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	mustUpsertUser(t, s, "user-1", "Alice")
+
+	entry := func(key, item string, after time.Duration) ports.ActivityEntry {
+		return ports.ActivityEntry{SourceKey: key, Type: "playback.start", ItemID: item, UserID: "user-1", OccurredAt: base.Add(after)}
+	}
+	if _, err := s.InsertActivityEntries(ctx, []ports.ActivityEntry{
+		entry("open", "item-1", 0),
+		entry("restart-1", "item-1", 90*time.Second),
+		entry("restart-2", "item-1", 180*time.Second),
+		entry("other", "item-2", 100*time.Second),
+		entry("again", "item-1", time.Hour),
+	}); err != nil {
+		t.Fatalf("InsertActivityEntries: %v", err)
+	}
+	// Near the last restart, but more than two minutes after the opening start.
+	if err := s.SaveObservedSample(ctx, ports.ObservedSample{
+		SessionKey: "live", UserID: "user-1", ItemID: "item-1",
+		SampleAt: base.Add(200 * time.Second), ObservedSeconds: 60, Active: true,
+	}); err != nil {
+		t.Fatalf("SaveObservedSample: %v", err)
+	}
+
+	count := func(from, to time.Time) int {
+		t.Helper()
+		plays, err := s.PlaysInRange(ctx, from, to)
+		if err != nil {
+			t.Fatalf("PlaysInRange: %v", err)
+		}
+		return len(plays)
+	}
+	end := base.Add(2 * time.Hour)
+	if got := count(base, end); got != 3 {
+		t.Fatalf("plays = %d, want 3", got)
+	}
+	// Splitting the range anywhere must not change the total.
+	for _, cut := range []time.Duration{time.Minute, 2 * time.Minute, 170 * time.Second, 10 * time.Minute} {
+		if got := count(base, base.Add(cut)) + count(base.Add(cut), end); got != 3 {
+			t.Fatalf("plays split at %s = %d, want 3", cut, got)
+		}
+	}
+
+	rows, err := s.ActivityRowsInRange(ctx, base, end)
+	if err != nil {
+		t.Fatalf("ActivityRowsInRange: %v", err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("rows = %#v, want 3", rows)
+	}
+	opening := rows[len(rows)-1]
+	if opening.ID != "open" || opening.DurationSeconds == nil || *opening.DurationSeconds != 60 {
+		t.Fatalf("opening row = %#v, want the live watch merged onto it", opening)
 	}
 }

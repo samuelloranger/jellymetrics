@@ -97,7 +97,9 @@ type Store interface {
 	UpsertUser(ctx context.Context, user User) error
 	InsertActivityEntries(ctx context.Context, entries []ActivityEntry) (inserted int64, err error)
 
-	ListActiveObservedSessions(ctx context.Context) ([]ObservedSession, error)
+	// ListResumableSessions returns every open session, plus the ones closed at
+	// or after closedSince that a reappearing player may still continue.
+	ListResumableSessions(ctx context.Context, closedSince time.Time) ([]ObservedSession, error)
 	SaveObservedSample(ctx context.Context, sample ObservedSample) error
 	// EnsureMediaItem records what a live session is playing without touching a
 	// row the catalog already synced.
@@ -109,4 +111,6 @@ type Store interface {
 
 	StartJob(ctx context.Context, jobType string, startedAt time.Time) (JobRun, error)
 	FinishJob(ctx context.Context, id, status string, finishedAt time.Time, jobErr string) error
+	// FailInterruptedJobs closes runs a previous process left marked running.
+	FailInterruptedJobs(ctx context.Context, at time.Time) error
 }

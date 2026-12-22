@@ -84,16 +84,18 @@ func (s *Store) InsertActivityEntries(ctx context.Context, entries []ports.Activ
 	return inserted, nil
 }
 
-// ListActiveObservedSessions returns sessions still marked active.
-func (s *Store) ListActiveObservedSessions(ctx context.Context) ([]ports.ObservedSession, error) {
+// ListResumableSessions returns sessions still marked active, plus those closed
+// at or after closedSince. Oldest sample first, so a caller indexing by player
+// keeps the most recent sitting.
+func (s *Store) ListResumableSessions(ctx context.Context, closedSince time.Time) ([]ports.ObservedSession, error) {
 	rows, err := s.read.QueryContext(ctx, `
 		SELECT session_key, user_id, item_id, last_position_ticks, last_sample_at,
 		       observed_seconds, is_active
 		FROM observed_sessions
-		WHERE is_active = 1
-		ORDER BY started_at`)
+		WHERE is_active = 1 OR `+tsExpr("ended_at")+` >= ?
+		ORDER BY is_active, `+tsExpr("last_sample_at"), rangeBound(closedSince))
 	if err != nil {
-		return nil, fmt.Errorf("store: list active sessions: %w", err)
+		return nil, fmt.Errorf("store: list resumable sessions: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -114,7 +116,7 @@ func (s *Store) ListActiveObservedSessions(ctx context.Context) ([]ports.Observe
 			&session.ObservedSeconds,
 			&isActiveInt,
 		); err != nil {
-			return nil, fmt.Errorf("store: scan active session: %w", err)
+			return nil, fmt.Errorf("store: scan resumable session: %w", err)
 		}
 		session.LastPositionTicks = position.Int64
 		session.IsActive = isActiveInt != 0
@@ -128,7 +130,7 @@ func (s *Store) ListActiveObservedSessions(ctx context.Context) ([]ports.Observe
 		sessions = append(sessions, session)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: iterate active sessions: %w", err)
+		return nil, fmt.Errorf("store: iterate resumable sessions: %w", err)
 	}
 	return sessions, nil
 }
@@ -141,6 +143,9 @@ func (s *Store) ListActiveObservedSessions(ctx context.Context) ([]ports.Observe
 // Reading the previous total from the database makes restarts and replayed
 // samples safe: a cumulative value that did not grow credits nothing, so watch
 // time is never double-counted. max_position_ticks only ever grows.
+//
+// Method, device and client keep their last known value: the sample that closes
+// a vanished session cannot report them.
 func (s *Store) SaveObservedSample(ctx context.Context, sample ports.ObservedSample) error {
 	if sample.SessionKey == "" {
 		return errors.New("store: observed sample session key is required")
@@ -185,9 +190,9 @@ func (s *Store) SaveObservedSample(ctx context.Context, sample ports.ObservedSam
 			last_position_ticks = excluded.last_position_ticks,
 			last_sample_at = excluded.last_sample_at,
 			max_position_ticks = max(observed_sessions.max_position_ticks, excluded.max_position_ticks),
-			play_method = excluded.play_method,
-			device_name = excluded.device_name,
-			client_name = excluded.client_name,
+			play_method = COALESCE(excluded.play_method, observed_sessions.play_method),
+			device_name = COALESCE(excluded.device_name, observed_sessions.device_name),
+			client_name = COALESCE(excluded.client_name, observed_sessions.client_name),
 			is_active = excluded.is_active,
 			is_paused = excluded.is_paused`,
 		newID(),

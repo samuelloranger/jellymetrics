@@ -889,3 +889,30 @@ func TestOverviewPreviousPeriodAndCustomWindow(t *testing.T) {
 		t.Fatalf("previous = %#v, want nil for all-time", view.Previous)
 	}
 }
+
+func TestOverviewPreviousNeedsFullCoverage(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	overview := func(oldest, tracking time.Time) Overview {
+		t.Helper()
+		store := newServiceTestStore(now)
+		store.watched = 3600
+		store.state.OldestEntryAt = &oldest
+		store.settings[SettingTrackingStartedAt] = tracking.Format(time.RFC3339)
+		view, err := newTestService(store, now).Overview(context.Background(), rangeReq("30d"))
+		if err != nil {
+			t.Fatalf("Overview: %v", err)
+		}
+		return view
+	}
+	daysAgo := func(days int) time.Time { return now.AddDate(0, 0, -days) }
+
+	if view := overview(daysAgo(45), daysAgo(45)); view.Previous != nil {
+		t.Fatalf("previous = %#v, want nil when history starts inside it", view.Previous)
+	}
+	if view := overview(daysAgo(90), daysAgo(45)); view.Previous == nil || view.Previous.ObservedWatchSeconds != nil {
+		t.Fatalf("previous = %#v, want plays without watch time", view.Previous)
+	}
+	if view := overview(daysAgo(90), daysAgo(60)); view.Previous == nil || view.Previous.ObservedWatchSeconds == nil {
+		t.Fatalf("previous = %#v, want watch time when fully tracked", view.Previous)
+	}
+}

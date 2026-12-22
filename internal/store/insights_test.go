@@ -177,17 +177,17 @@ func TestSeriesPlaysInRangeGroupsEpisodesAndKeepsTopFive(t *testing.T) {
 	}
 	add("e1", "user-1", "ep-1", base)
 	add("e2", "user-1", "ep-2", base.Add(time.Minute))
-	add("e3", "user-1", "ep-1", base.Add(2*time.Minute))
+	add("e3", "user-1", "ep-1", base.Add(6*time.Minute))
 	add("m1", "user-1", "movie-1", base.Add(3*time.Minute))
-	add("m2", "user-1", "movie-1", base.Add(4*time.Minute))
+	add("m2", "user-1", "movie-1", base.Add(7*time.Minute))
 	add("x1", "user-2", "movie-1", base.Add(5*time.Minute))
 	for i := 0; i < 4; i++ {
 		add(fmt.Sprintf("o%d", i), "user-1", fmt.Sprintf("movie-%d", i+2), base.Add(time.Duration(10+i)*time.Minute))
 		// Three plays of an item the catalog no longer has: counted in the play
 		// total, never ranked as an "Unknown item" show.
 		add("g1", "user-1", "gone-1", base.Add(20*time.Minute))
-		add("g2", "user-1", "gone-1", base.Add(21*time.Minute))
-		add("g3", "user-1", "gone-1", base.Add(22*time.Minute))
+		add("g2", "user-1", "gone-1", base.Add(25*time.Minute))
+		add("g3", "user-1", "gone-1", base.Add(30*time.Minute))
 	}
 	if _, err := s.InsertActivityEntries(ctx, entries); err != nil {
 		t.Fatalf("InsertActivityEntries: %v", err)
