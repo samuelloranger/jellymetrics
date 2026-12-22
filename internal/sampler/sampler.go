@@ -157,14 +157,22 @@ func (s *Sampler) Sample(ctx context.Context) (Result, error) {
 	if err != nil {
 		return res, fmt.Errorf("sampler: load resumable sessions: %w", err)
 	}
-	prevByKey := make(map[string]ports.ObservedSession, len(previous))
-	for _, p := range previous {
-		prevByKey[sessionKeyOf(p.SessionKey)] = p
-	}
-
 	sessions, err := s.Source.Sessions(ctx)
 	if err != nil {
 		return res, fmt.Errorf("sampler: list jellyfin sessions: %w", err)
+	}
+
+	prevByKey := make(map[string]ports.ObservedSession, len(previous))
+	for _, p := range previous {
+		if p.IsActive && now.Sub(p.LastSampleAt) > ResumeWindow {
+			// Sampling stopped while this was open, so nobody saw it end. Close it
+			// where it was last seen instead of letting a later watch extend it.
+			if err := s.closeSession(ctx, &res, p, p.LastSampleAt); err != nil {
+				return res, err
+			}
+			continue
+		}
+		prevByKey[sessionKeyOf(p.SessionKey)] = p
 	}
 
 	seen := make(map[string]struct{}, len(sessions))
@@ -240,32 +248,40 @@ func (s *Sampler) Sample(ctx context.Context) (Result, error) {
 		}
 	}
 
-	// Close rows whose session is gone. The store keys on the session key, so a
-	// zero-credit inactive sample is the close signal.
+	// Close rows whose session is gone.
 	for sessionKey, prev := range prevByKey {
 		if _, ok := seen[sessionKey]; ok || !prev.IsActive {
 			continue
 		}
-		closeSample := ports.ObservedSample{
-			SessionKey:      prev.SessionKey,
-			UserID:          prev.UserID,
-			ItemID:          prev.ItemID,
-			SampleAt:        now,
-			PositionTicks:   prev.LastPositionTicks,
-			ObservedSeconds: prev.ObservedSeconds,
-			Active:          false,
+		if err := s.closeSession(ctx, &res, prev, now); err != nil {
+			return res, err
 		}
-		if err := s.Store.SaveObservedSample(ctx, closeSample); err != nil {
-			return res, fmt.Errorf("sampler: close session %s: %w", prev.SessionKey, err)
-		}
-		res.Samples = append(res.Samples, closeSample)
-		res.Closed++
 	}
 
 	if res.Considered == 0 && res.Closed == 0 {
 		s.logger().Debug("sampler: no live playback")
 	}
 	return res, nil
+}
+
+// closeSession marks prev ended at the given instant. The store keys on the
+// session key, so a zero-credit inactive sample is the close signal.
+func (s *Sampler) closeSession(ctx context.Context, res *Result, prev ports.ObservedSession, at time.Time) error {
+	closeSample := ports.ObservedSample{
+		SessionKey:      prev.SessionKey,
+		UserID:          prev.UserID,
+		ItemID:          prev.ItemID,
+		SampleAt:        at,
+		PositionTicks:   prev.LastPositionTicks,
+		ObservedSeconds: prev.ObservedSeconds,
+		Active:          false,
+	}
+	if err := s.Store.SaveObservedSample(ctx, closeSample); err != nil {
+		return fmt.Errorf("sampler: close session %s: %w", prev.SessionKey, err)
+	}
+	res.Samples = append(res.Samples, closeSample)
+	res.Closed++
+	return nil
 }
 
 // creditFor applies the observed-time rule to one consecutive pair.

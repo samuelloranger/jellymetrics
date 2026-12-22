@@ -55,7 +55,9 @@
   sampling has gaps, and `tracked` only when the full range is covered.
 
 - A sitting ends when its session leaves Jellyfin for more than two minutes.
-  The same device playing the same item later is a new observed session.
+  The same device playing the same item later is a new observed session. When
+  sampling itself stops for longer than that, open sittings end at their last
+  sample.
 
 ## Genres
 

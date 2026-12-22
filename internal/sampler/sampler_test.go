@@ -645,3 +645,21 @@ func TestSessionRowsFromBeforeSittingKeysResume(t *testing.T) {
 		t.Fatalf("legacy row observed = %d, want 120", got)
 	}
 }
+
+func TestSamplingOutageEndsTheOpenSitting(t *testing.T) {
+	store := newFakeStore()
+	tick := 20 * time.Second
+	res := sampleEach(t, store, []time.Duration{tick, 24 * time.Hour, tick},
+		[]jellyfin.Session{playing("session-1", userAda, itemMovie, 0)},
+		[]jellyfin.Session{playing("session-1", userAda, itemMovie, 20)},
+		[]jellyfin.Session{playing("session-1", userAda, itemMovie, 20)},
+		[]jellyfin.Session{playing("session-1", userAda, itemMovie, 40)},
+	)
+	if len(store.sessions) != 2 || store.totalSeconds() != 40 {
+		t.Fatalf("sittings = %+v, want two of 20 seconds", store.sessions)
+	}
+	old := store.row(res[0].Samples[0].SessionKey)
+	if old.IsActive || old.ObservedSeconds != 20 || !old.LastSampleAt.Equal(t0.Add(tick)) {
+		t.Fatalf("old sitting = %+v, want it closed where it was last seen", old)
+	}
+}
