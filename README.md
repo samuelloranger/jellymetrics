@@ -1,4 +1,16 @@
-# JellyMetrics
+<p align="center">
+  <img src="brand/jellymetrics-icon.svg" width="96" alt="JellyMetrics logo" />
+</p>
+
+<h1 align="center">JellyMetrics</h1>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/samuelloranger/jellymetrics" alt="License: GPL-3.0" /></a>
+  <a href="https://github.com/samuelloranger/jellymetrics/releases"><img src="https://img.shields.io/github/v/release/samuelloranger/jellymetrics" alt="Latest release" /></a>
+  <a href="https://github.com/samuelloranger/jellymetrics/actions/workflows/ci.yml"><img src="https://github.com/samuelloranger/jellymetrics/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/samuelloranger/jellymetrics/pkgs/container/jellymetrics"><img src="https://img.shields.io/badge/ghcr.io-jellymetrics-2496ED?logo=docker&logoColor=white" alt="Container image" /></a>
+  <a href="https://buymeacoffee.com/samlo122"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?logo=buymeacoffee&logoColor=black" alt="Buy me a coffee" /></a>
+</p>
 
 **Calm, mobile-first, single-container Jellyfin analytics for one private
 server.**
