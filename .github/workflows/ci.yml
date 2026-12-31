@@ -1,9 +1,17 @@
 name: CI
 
+# Private-repo Actions minutes are limited. Pull requests run the gates once;
+# a merge does not repeat them on main, and the image workflow only builds on
+# release tags or manual dispatch. Docs-only changes skip CI.
+# The container job is a single-arch build without pushing; image.yml publishes
+# the multi-arch image on release tags.
+
 on:
   pull_request:
-  push:
-    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,6 +24,7 @@ jobs:
   go:
     name: Go gates
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -42,6 +51,7 @@ jobs:
   web:
     name: Frontend gates
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: web
@@ -62,6 +72,7 @@ jobs:
   image:
     name: Container build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [go, web]
     steps:
       - uses: actions/checkout@v7
