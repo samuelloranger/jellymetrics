@@ -45,12 +45,9 @@
 
 - Only time credited by the session sampler is shown.
 - Imported activity history never contributes duration.
-- One exception: JellyGlance's own measured `PlaybackDuration` was imported once
-  as observed samples (see `docs/jellyglance-import.md`). Those seconds are
-  measurements, not a duration inferred from start/stop pairs.
 - Range totals must use sample timestamps, not session start timestamps, when a
-  session crosses a range boundary. Wave 2 may add a sample table and migration
-  for this; do not approximate with aggregate session totals.
+  session crosses a range boundary. Do not approximate with aggregate session
+  totals.
 - Coverage is `not_tracked` before tracking started, `partial` when tracking or
   sampling has gaps, and `tracked` only when the full range is covered.
 

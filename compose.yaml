@@ -6,7 +6,10 @@
 
 services:
   jellymetrics:
-    image: jellymetrics:local
+    # Default builds the local image; set JELLYMETRICS_IMAGE to a prebuilt tag
+    # (for example ghcr.io/samuelloranger/jellymetrics:latest) and run
+    # `docker compose pull` + `docker compose up -d --no-build`.
+    image: ${JELLYMETRICS_IMAGE:-jellymetrics:local}
     build:
       context: .
       args:
@@ -17,11 +20,18 @@ services:
     # or Tailscale IP, or drop `ports` entirely and reach it through a proxy.
     ports:
       - "127.0.0.1:8080:8080"
+    # Compose pins the listen address (:8080) and data path (/data) so the
+    # port mapping and the volume's nonroot ownership stay in sync. Set
+    # binary-only variables (JM_ADDR, JM_DATA_DIR, JM_HEALTH_URL) only when
+    # running the binary outside compose.
     environment:
-      # Comma-separated Host headers the app will answer for. Empty accepts any
-      # syntactically valid Host (loopback is always allowed).
-      JM_ALLOWED_HOSTS: "jellymetrics.local,localhost,127.0.0.1"
-      JM_LOG_LEVEL: "info"
+      # Values come from the shell or a local .env file (see .env.example).
+      TZ: "${TZ:-UTC}"
+      # Comma-separated Host headers the app will answer for. An explicitly
+      # empty value accepts any syntactically valid Host (loopback is always
+      # allowed); leaving it unset uses the default below.
+      JM_ALLOWED_HOSTS: "${JM_ALLOWED_HOSTS-jellymetrics.local,localhost,127.0.0.1}"
+      JM_LOG_LEVEL: "${JM_LOG_LEVEL:-info}"
     volumes:
       - jellymetrics-data:/data
     security_opt:

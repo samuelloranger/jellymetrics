@@ -1,10 +1,10 @@
 name: Image
 
 # Build and publish the one production container to GitHub Container Registry.
-# A v* tag publishes semver tags, moves latest and triggers the homelab
-# redeploy. Manual dispatch publishes a branch or sha tag for testing without
-# moving latest. Pull requests and pushes to main publish nothing, to keep
-# private-repo Actions minutes for releases (see ci.yml).
+# A v* tag publishes semver tags, moves latest and calls the deploy webhook when
+# configured. Manual dispatch publishes a branch or sha tag for testing without
+# moving latest. Pull requests and pushes to main publish nothing; release tags
+# and manual dispatch are the only entry points (see ci.yml).
 
 on:
   push:
@@ -70,10 +70,11 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # Arcane inbound webhook (Project → Redeploy). The URL carries the auth
-      # token. A release tag redeploys prod; the compose project tracks :latest.
-      # Without the secret the workflow still publishes, it just does not deploy.
-      - name: Trigger homelab redeploy
+      # Generic deploy webhook. The URL carries any auth token. A release tag
+      # calls it after publishing; a compose host tracking :latest can then pull
+      # the release. Without the secret the workflow still publishes, it just
+      # does not deploy.
+      - name: Trigger deploy webhook
         if: ${{ startsWith(github.ref, 'refs/tags/v') }}
         env:
           DEPLOYER_URL: ${{ secrets.DEPLOYER_WEBHOOK_URL }}

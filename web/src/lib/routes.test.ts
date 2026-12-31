@@ -10,7 +10,7 @@ import {
 } from './routes'
 
 describe('route table', () => {
-  it('exposes every Wave 1 destination from the contract', () => {
+  it('exposes every destination from the contract', () => {
     expect(ROUTES.map((route) => route.path)).toEqual([
       '/overview',
       '/activity',

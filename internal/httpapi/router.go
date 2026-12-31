@@ -1,7 +1,6 @@
 // Package httpapi binds the JellyMetrics service layer to HTTP.
 //
-// The foundation owns health, setup, and settings routes. Feature lanes add
-// their handlers against docs/api-contract.md; every API response is no-store,
+// Handlers follow docs/api-contract.md; every API response is no-store,
 // Host-validated, and Origin-checked on state-changing methods.
 package httpapi
 

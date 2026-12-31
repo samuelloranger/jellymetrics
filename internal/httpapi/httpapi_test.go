@@ -270,16 +270,16 @@ func TestHostValidation(t *testing.T) {
 
 func TestHostAllowlist(t *testing.T) {
 	ts := newTestServer(t, func(deps *Deps) {
-		deps.AllowedHosts = []string{"metrics.lan", "jellymetrics.samlo.cloud:8443"}
+		deps.AllowedHosts = []string{"metrics.lan", "jellymetrics.example.test:8443"}
 	})
 	cases := map[string]int{
-		"metrics.lan":                   http.StatusOK,
-		"metrics.lan:8080":              http.StatusOK,
-		"jellymetrics.samlo.cloud:8443": http.StatusOK,
-		"jellymetrics.samlo.cloud:9999": http.StatusBadRequest,
-		"other.lan":                     http.StatusBadRequest,
-		"127.0.0.1:8080":                http.StatusOK,
-		"localhost:8080":                http.StatusOK,
+		"metrics.lan":                    http.StatusOK,
+		"metrics.lan:8080":               http.StatusOK,
+		"jellymetrics.example.test:8443": http.StatusOK,
+		"jellymetrics.example.test:9999": http.StatusBadRequest,
+		"other.lan":                      http.StatusBadRequest,
+		"127.0.0.1:8080":                 http.StatusOK,
+		"localhost:8080":                 http.StatusOK,
 	}
 	for host, want := range cases {
 		request := httptest.NewRequest(http.MethodGet, "/api/v1/setup/status", nil)

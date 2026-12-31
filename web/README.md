@@ -38,8 +38,7 @@ bun run check     # svelte-check
   flow, formatting, service-worker policy.
 - `src/components/` — app shell, navigation, panels, charts, state blocks.
 - `src/routes/` — Overview, Activity, Insights, Catalog, Quality, Settings,
-  Setup. Wave 1 ships real shell/setup behaviour and honest data states;
-  screen integration continues in Wave 2.
+  Setup. Each route renders real API data with honest data states.
 - `src/sw.ts` — injectManifest service worker: precache only, no runtime cache,
   navigation fallback to `offline.html`.
 - `public/icons/` — PNGs generated from `brand/jellymetrics-icon.svg`
