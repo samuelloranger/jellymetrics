@@ -42,7 +42,7 @@
           href={`/users/${encodeURIComponent(entry.user_id)}`}
           data-route
           onclick={handleRouteClick}
-          class="grid min-h-11 grid-cols-[24px_34px_minmax(0,1fr)_auto] items-center gap-3 rounded-xl py-1.5 hover:bg-raised/60"
+          class="grid min-h-11 grid-cols-[24px_34px_minmax(0,1fr)_auto] items-center gap-3 rounded-xl py-1.5 transition-colors duration-150 hover:bg-raised/60"
         >
           <span class="text-right text-[12px] text-faint tabular">{index + 1}</span>
           <span
@@ -65,8 +65,8 @@
             </div>
             <div class="mt-1.5 h-[5px] overflow-hidden rounded-full bg-raised" aria-hidden="true">
               <div
-                class="h-full rounded-full bg-accent"
-                style={`width: ${Math.max(4, Math.round((barValue(entry) / top) * 100))}%`}
+                class="bar-fill h-full rounded-full bg-accent"
+                style={`width: ${Math.max(4, Math.round((barValue(entry) / top) * 100))}%; --i: ${index}`}
               ></div>
             </div>
           </div>

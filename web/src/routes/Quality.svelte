@@ -1,12 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { flip } from 'svelte/animate'
   import { api } from '$lib/api'
   import { describeError } from '$lib/errors'
   import { formatCount } from '$lib/format'
+  import { motionDuration } from '$lib/motion'
   import { dropExcluded } from '$lib/quality'
   import type { QualityExclusion, QualityFinding } from '$lib/types'
   import Panel from '$components/Panel.svelte'
   import PageState from '$components/PageState.svelte'
+  import Poster from '$components/Poster.svelte'
 
   let status = $state<'loading' | 'ready' | 'error'>('loading')
   let items = $state<QualityFinding[]>([])
@@ -125,7 +128,7 @@
 {:else if status === 'error'}
   <PageState kind="error" title={errorCopy.title} body={errorCopy.body} onretry={() => void load()} />
 {:else}
-  <div class="space-y-[14px]">
+  <div class="stagger space-y-[14px]">
     <p class="rounded-2xl bg-surface px-4 py-3 text-[12px] leading-relaxed text-muted">
       Findings are explainable review candidates, not verdicts. Missing metadata is reported as unknown.
       Width decides resolution problems: letterboxed 1920×960 is not defective. Ignoring a show keeps it out of
@@ -153,7 +156,7 @@
               </div>
               <button
                 type="button"
-                class="min-h-11 shrink-0 rounded-full border border-rule px-4 text-[12px] font-medium text-muted hover:border-faint hover:text-ink disabled:opacity-50"
+                class="press min-h-11 shrink-0 rounded-full border border-rule px-4 text-[12px] font-medium text-muted hover:border-faint hover:text-ink disabled:opacity-50"
                 disabled={busy !== null}
                 onclick={() => void restore(exclusion)}
               >
@@ -182,26 +185,11 @@
       >
         <ul class="divide-y divide-rule">
           {#each items as finding (finding.id)}
-            <li class="flex items-start gap-3 py-4 first:pt-0 last:pb-0">
-              <span
-                class="relative grid size-12 shrink-0 place-items-center overflow-hidden rounded-xl bg-raised text-[12px] text-muted"
-                aria-hidden="true"
-              >
-                {finding.item_name.slice(0, 1).toUpperCase()}
-                {#if finding.poster_url}
-                  <img
-                    src={finding.poster_url}
-                    alt=""
-                    loading="lazy"
-                    decoding="async"
-                    class="absolute inset-0 size-full object-cover"
-                    onerror={(event) => {
-                      const image = event.currentTarget as HTMLImageElement
-                      image.style.display = 'none'
-                    }}
-                  />
-                {/if}
-              </span>
+            <li
+              class="flex items-start gap-3 py-4 first:pt-0 last:pb-0"
+              animate:flip={{ duration: motionDuration(220) }}
+            >
+              <Poster src={finding.poster_url} name={finding.item_name} class="size-12 rounded-xl text-[12px]" />
 
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -227,7 +215,7 @@
                   </p>
                   <button
                     type="button"
-                    class="min-h-11 shrink-0 rounded-full border border-rule px-3 text-[11px] font-medium text-muted hover:border-faint hover:text-ink disabled:opacity-50"
+                    class="press min-h-11 shrink-0 rounded-full border border-rule px-3 text-[11px] font-medium text-muted hover:border-faint hover:text-ink disabled:opacity-50"
                     disabled={busy !== null}
                     aria-label={`Ignore ${finding.series_name || finding.item_name} in the quality review`}
                     onclick={() => void ignore(finding)}
@@ -244,7 +232,7 @@
           <div class="mt-4">
             <button
               type="button"
-              class="min-h-11 rounded-full border border-rule px-5 text-[13px] font-semibold text-ink hover:bg-raised disabled:opacity-50"
+              class="press min-h-11 rounded-full border border-rule px-5 text-[13px] font-semibold text-ink hover:bg-raised disabled:opacity-50"
               disabled={loadingMore}
               onclick={() => void loadMore()}
             >

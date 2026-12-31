@@ -20,7 +20,7 @@
   <p class="text-[13px] text-muted">{empty}</p>
 {:else}
   <ul class="grid gap-3">
-    {#each methods as row (row.method)}
+    {#each methods as row, index (row.method)}
       <li>
         <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
           <span class="text-[14px] font-medium text-ink">{methodLabel(row.method)}</span>
@@ -38,11 +38,11 @@
         {#if row.share_percent !== undefined}
           <div class="mt-1.5 h-[5px] overflow-hidden rounded-full bg-raised" aria-hidden="true">
             <div
-              class="h-full rounded-full bg-accent"
+              class="bar-fill h-full rounded-full bg-accent"
               style={`width: ${Math.max(
                 row.share_percent > 0 ? 4 : 0,
                 Math.min(100, Math.round(row.share_percent)),
-              )}%`}
+              )}%; --i: ${index}`}
             ></div>
           </div>
         {/if}

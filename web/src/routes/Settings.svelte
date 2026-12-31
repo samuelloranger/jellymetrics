@@ -81,7 +81,7 @@
 {:else if status === 'error'}
   <PageState kind="error" title={errorCopy.title} body={errorCopy.body} onretry={() => void load()} />
 {:else if settings}
-  <div class="space-y-[14px]">
+  <div class="stagger space-y-[14px]">
     <Panel title="Connection" description="The Jellyfin API key is stored on the server and is never returned to this browser.">
       <dl class="divide-y divide-rule text-[13px]">
         <div class="flex flex-wrap items-baseline justify-between gap-2 py-3 first:pt-0">
@@ -169,11 +169,11 @@
       <div class="flex flex-wrap items-center gap-3">
         <button
           type="button"
-          class="inline-flex min-h-11 items-center gap-2 rounded-full bg-base-content px-5 text-[13px] font-semibold text-base-100 disabled:opacity-60"
+          class="press inline-flex min-h-11 items-center gap-2 rounded-full bg-base-content px-5 text-[13px] font-semibold text-base-100 disabled:opacity-60"
           disabled={syncing}
           onclick={() => void runSync()}
         >
-          <Icon name="refresh" class="size-4" />
+          <Icon name="refresh" class={`size-4 ${syncing ? 'animate-spin' : ''}`} />
           {syncing ? 'Starting…' : 'Run sync now'}
         </button>
         {#if syncMessage}

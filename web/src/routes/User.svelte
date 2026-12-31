@@ -81,7 +81,7 @@
   )
 </script>
 
-<div class="flex flex-wrap items-center justify-between gap-3">
+<div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
   <p class="text-[12px] text-faint">{selectionLabel(range)}</p>
   <RangeSwitch value={range} onchange={changeRange} />
 </div>
@@ -152,7 +152,7 @@
         body="Try a wider range. Imported history appears after the import completes, and new plays appear as live sessions are sampled."
       />
     {:else}
-      <div class="grid grid-cols-1 gap-[14px] lg:grid-cols-2 lg:items-start">
+      <div class="stagger grid grid-cols-1 gap-[14px] lg:grid-cols-2 lg:items-start">
         <Panel title="Top shows" description="Episodes grouped by their series; movies by title.">
           <BarList items={showItems} empty="No plays in this range yet." />
         </Panel>

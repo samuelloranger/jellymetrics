@@ -20,13 +20,16 @@
 </script>
 
 <div
-  class="panel flex flex-col gap-3 text-sm text-muted"
+  class="panel reveal flex flex-col gap-3 text-sm text-muted"
   role={kind === 'error' || kind === 'offline' ? 'alert' : 'status'}
   aria-live={kind === 'error' ? 'assertive' : 'polite'}
 >
   <div class="flex items-center gap-2">
     {#if kind === 'loading'}
-      <span class="inline-block size-2 animate-pulse rounded-full bg-accent" aria-hidden="true"></span>
+      <span class="relative flex size-2 shrink-0" aria-hidden="true">
+        <span class="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-60"></span>
+        <span class="relative inline-flex size-2 rounded-full bg-accent"></span>
+      </span>
     {:else if kind === 'offline'}
       <Icon name="offline" class="size-5 text-muted" />
     {/if}
@@ -41,7 +44,7 @@
     <div>
       <button
         type="button"
-        class="inline-flex min-h-11 items-center gap-2 rounded-full border border-rule px-4 text-[13px] font-semibold text-ink hover:bg-raised"
+        class="press inline-flex min-h-11 items-center gap-2 rounded-full border border-rule px-4 text-[13px] font-semibold text-ink hover:bg-raised"
         onclick={onretry}
       >
         <Icon name="refresh" class="size-4" />

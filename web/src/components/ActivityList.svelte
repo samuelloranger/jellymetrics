@@ -1,6 +1,7 @@
 <script lang="ts">
   import { formatDuration, formatWhen, watchPhrase } from '$lib/format'
   import { posterID } from '$lib/posters'
+  import Poster from './Poster.svelte'
   import type { ActivityEntry } from '$lib/types'
 
   let { items }: { items: ActivityEntry[] } = $props()
@@ -26,23 +27,10 @@
   <ul class="grid">
     {#each items as item (item.id)}
       <li class="grid grid-cols-[42px_minmax(0,1fr)_auto] items-start gap-[13px] border-t border-rule py-3 first:border-t-0 first:pt-0 last:pb-0">
-        <span
-          class="relative grid h-14 w-[42px] shrink-0 place-items-center overflow-hidden rounded-[7px] bg-raised text-[13px] font-semibold text-muted"
-          aria-hidden="true"
-        >
-          {item.item_name.slice(0, 1).toUpperCase()}
-          <img
-            src={`/api/v1/images/item/${encodeURIComponent(posterID(item))}/primary?maxWidth=480`}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            class="absolute inset-0 size-full object-cover"
-            onerror={(event) => {
-              const image = event.currentTarget as HTMLImageElement
-              image.style.display = 'none'
-            }}
-          />
-        </span>
+        <Poster
+          src={`/api/v1/images/item/${encodeURIComponent(posterID(item))}/primary?maxWidth=480`}
+          name={item.item_name}
+        />
 
         <div class="min-w-0">
           <p class="truncate text-[14px] font-medium text-ink">{item.item_name}</p>

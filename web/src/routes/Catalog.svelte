@@ -41,7 +41,7 @@
 {:else if status === 'error'}
   <PageState kind="error" title={errorCopy.title} body={errorCopy.body} onretry={() => void load()} />
 {:else if data}
-  <div class="space-y-[14px]">
+  <div class="stagger space-y-[14px]">
     <MetricStrip
       label="Catalog summary"
       metrics={[
@@ -76,20 +76,20 @@
           href="/settings"
           data-route
           onclick={handleRouteClick}
-          class="inline-flex min-h-11 w-fit items-center gap-1 rounded-full bg-base-content px-5 text-[13px] font-semibold text-base-100"
+          class="press inline-flex min-h-11 w-fit items-center gap-1 rounded-full bg-base-content px-5 text-[13px] font-semibold text-base-100"
         >
           Go to sync
           <Icon name="chevron" class="size-4" />
         </a>
       </PageState>
     {:else}
-      <div class="grid grid-cols-1 gap-[14px] lg:grid-cols-2">
+      <div class="stagger grid grid-cols-1 gap-[14px] lg:grid-cols-2">
         <Panel title="By type" description="Counts from the Jellyfin catalog.">
           {#if data.by_type.length === 0}
             <p class="text-[13px] text-muted">Type breakdown is not available yet.</p>
           {:else}
             <ul class="space-y-3">
-              {#each data.by_type as row (row.type)}
+              {#each data.by_type as row, index (row.type)}
                 <li>
                   <div class="flex items-baseline justify-between gap-3 text-[13px]">
                     <span class="text-ink">{row.type}</span>
@@ -97,8 +97,8 @@
                   </div>
                   <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden="true">
                     <div
-                      class="h-full rounded-full bg-accent"
-                      style={`width: ${Math.max(4, Math.round((row.count / typeTotal) * 100))}%`}
+                      class="bar-fill h-full rounded-full bg-accent"
+                      style={`width: ${Math.max(4, Math.round((row.count / typeTotal) * 100))}%; --i: ${index}`}
                     ></div>
                   </div>
                 </li>
@@ -112,7 +112,7 @@
             <p class="text-[13px] text-muted">Resolution breakdown is not available yet.</p>
           {:else}
             <ul class="space-y-3">
-              {#each data.by_resolution as row (row.resolution)}
+              {#each data.by_resolution as row, index (row.resolution)}
                 <li>
                   <div class="flex items-baseline justify-between gap-3 text-[13px]">
                     <span class="text-ink">{row.resolution}</span>
@@ -120,8 +120,8 @@
                   </div>
                   <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden="true">
                     <div
-                      class="h-full rounded-full bg-accent"
-                      style={`width: ${Math.max(4, Math.round((row.count / resolutionTotal) * 100))}%`}
+                      class="bar-fill h-full rounded-full bg-accent"
+                      style={`width: ${Math.max(4, Math.round((row.count / resolutionTotal) * 100))}%; --i: ${index}`}
                     ></div>
                   </div>
                 </li>

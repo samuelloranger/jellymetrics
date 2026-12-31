@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { fade, fly } from 'svelte/transition'
   import Icon from './Icon.svelte'
+  import { motionDuration } from '$lib/motion'
   import {
     applyUpdate,
     dismissOfflineReady,
@@ -27,6 +29,8 @@
     class="fixed inset-x-3 bottom-[calc(64px+env(safe-area-inset-bottom))] z-50 mx-auto max-w-md md:inset-x-auto md:right-6 md:bottom-6"
     role="status"
     aria-live="polite"
+    in:fly={{ y: 18, duration: motionDuration(260) }}
+    out:fade={{ duration: motionDuration(140) }}
   >
     <div class="panel flex items-start gap-3">
       <div class="min-w-0 flex-1">
@@ -38,14 +42,14 @@
       <div class="flex shrink-0 flex-col gap-2">
         <button
           type="button"
-          class="min-h-11 rounded-full bg-base-content px-4 text-[13px] font-semibold text-base-100"
+          class="press min-h-11 rounded-full bg-base-content px-4 text-[13px] font-semibold text-base-100"
           onclick={applyUpdate}
         >
           Reload
         </button>
         <button
           type="button"
-          class="min-h-11 rounded-full px-4 text-[13px] text-muted hover:text-ink"
+          class="press min-h-11 rounded-full px-4 text-[13px] text-muted hover:text-ink"
           onclick={dismissUpdate}
         >
           Later
@@ -58,6 +62,8 @@
     class="fixed inset-x-3 bottom-[calc(64px+env(safe-area-inset-bottom))] z-50 mx-auto max-w-md md:inset-x-auto md:right-6 md:bottom-6"
     role="status"
     aria-live="polite"
+    in:fly={{ y: 18, duration: motionDuration(260) }}
+    out:fade={{ duration: motionDuration(140) }}
   >
     <div class="panel flex items-center gap-3 py-3">
       <Icon name="offline" class="size-4 shrink-0 text-muted" />
