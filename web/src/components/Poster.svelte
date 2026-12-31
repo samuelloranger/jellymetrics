@@ -2,7 +2,7 @@
   let {
     src = null,
     name,
-    class: className = 'h-14 w-[42px] rounded-[7px]',
+    class: className = 'h-14 w-[42px] rounded-[7px] text-[13px]',
   }: { src?: string | null; name: string; class?: string } = $props()
 
   let loaded = $state(false)
@@ -17,7 +17,7 @@
 </script>
 
 <span
-  class={`relative grid shrink-0 place-items-center overflow-hidden bg-raised text-[13px] font-semibold text-muted ${className}`}
+  class={`relative grid shrink-0 place-items-center overflow-hidden bg-raised font-semibold text-muted ${className}`}
   aria-hidden="true"
 >
   {name.slice(0, 1).toUpperCase()}

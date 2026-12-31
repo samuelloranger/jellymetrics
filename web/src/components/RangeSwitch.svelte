@@ -149,7 +149,7 @@
         <button
           type="button"
           bind:this={presetButtons[index]}
-          class="tab-btn relative z-10 min-h-11 shrink-0 rounded-full px-3.5 text-[13px] whitespace-nowrap md:min-h-8"
+          class="tab-btn relative z-10 min-h-11 shrink-0 rounded-full px-3.5 text-[13px] whitespace-nowrap focus-visible:outline-offset-[-2px] md:min-h-8"
           class:text-base-100={active}
           class:font-semibold={active}
           class:text-muted={!active}
@@ -163,7 +163,7 @@
       <button
         type="button"
         bind:this={customButton}
-        class="tab-btn relative z-10 min-h-11 shrink-0 rounded-full px-3.5 text-[13px] whitespace-nowrap md:min-h-8"
+        class="tab-btn relative z-10 min-h-11 shrink-0 rounded-full px-3.5 text-[13px] whitespace-nowrap focus-visible:outline-offset-[-2px] md:min-h-8"
         class:text-base-100={customActive}
         class:font-semibold={customActive}
         class:text-muted={!customActive}

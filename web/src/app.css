@@ -248,6 +248,10 @@
     animation-delay: calc(var(--i, 0) * 55ms);
   }
 
+  .stagger > :first-child {
+    --i: 0;
+  }
+
   .stagger > :nth-child(2) {
     --i: 1;
   }
