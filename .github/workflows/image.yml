@@ -1,17 +1,14 @@
 name: Image
 
 # Build and publish the one production container to GitHub Container Registry.
-# Every push to main publishes an edge image keyed by commit; a v* tag adds
-# semver tags and moves latest. Pull requests never publish (see ci.yml).
+# A v* tag publishes semver tags, moves latest and triggers the homelab
+# redeploy. Manual dispatch publishes a branch or sha tag for testing without
+# moving latest. Pull requests and pushes to main publish nothing, to keep
+# private-repo Actions minutes for releases (see ci.yml).
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
-    # A docs-only change does not change the image; tags always build.
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
   workflow_dispatch:
 
 permissions:
@@ -31,6 +28,7 @@ jobs:
   publish:
     name: Build and push
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
