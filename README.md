@@ -40,8 +40,9 @@ surface that stays up on its own.
   known gaps, manual sync.
 - **Ranges** — 7d / 30d / 90d / 12m / all-time presets plus custom from–to
   spans, with previous-period deltas on the overview.
-- **Live tracking** — watching-now panel from the session sampler, updated
-  every 20 seconds.
+- **Live tracking** — watching-now panel from the session sampler: the server
+  samples sessions every 20 seconds, and the page refreshes live sessions every
+  30 seconds.
 - **PWA** — installable phone-first app with private-data-safe caching.
 - **Trust model** — one-time setup, then no app login: access is controlled by
   network placement.
@@ -66,10 +67,15 @@ cleanup removes old history.
 
 Prebuilt multi-arch images are published as
 `ghcr.io/samuelloranger/jellymetrics:latest` (and version tags on releases).
-Use them instead of `--build` if you prefer:
+Compose builds `jellymetrics:local` by default. To use the prebuilt image
+instead, set `JELLYMETRICS_IMAGE` (in `.env` or the shell), pull it, and start
+without a build:
 
 ```sh
-docker pull ghcr.io/samuelloranger/jellymetrics:latest
+echo 'JELLYMETRICS_IMAGE=ghcr.io/samuelloranger/jellymetrics:latest' >> .env
+docker compose pull
+docker compose up -d --no-build
+docker compose run --rm jellymetrics setup-code
 ```
 
 If the image is not available to you, build locally with
@@ -96,9 +102,11 @@ activity log, `/Sessions`, catalog, images); see
 | `TZ` | container timezone (`UTC` in the example) | Container timezone; the analytics timezone itself is chosen in `/setup`. |
 | `JM_ADDR` | `:8080` | HTTP listen address. |
 | `JM_DATA_DIR` | `/data` | Persistent data directory (SQLite, secrets, config, backups). |
-| `JM_ALLOWED_HOSTS` | empty (accepts any syntactically valid Host; loopback always allowed) | Comma-separated Host allowlist. |
+| `JM_ALLOWED_HOSTS` | empty in the binary (accepts any syntactically valid Host; loopback always allowed); `jellymetrics.local,localhost,127.0.0.1` in `compose.yaml` | Comma-separated Host allowlist. |
 | `JM_LOG_LEVEL` | `info` | Structured log level: `debug`, `info`, `warn`, `error`. |
 | `JM_HEALTH_URL` | derived from `JM_ADDR` (e.g. `http://127.0.0.1:8080/healthz`) | URL used by the in-binary `healthcheck` command. |
+| `JELLYMETRICS_IMAGE` | `jellymetrics:local` | Image `compose.yaml` runs; set to a prebuilt tag to skip the local build. |
+| `JELLYMETRICS_VERSION` | `dev` | Build arg version label for the local image. |
 
 See [`.env.example`](.env.example) for a commented starting point.
 

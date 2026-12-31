@@ -25,7 +25,7 @@ func TestConfigFromEnvDefaults(t *testing.T) {
 
 func TestConfigFromEnvValues(t *testing.T) {
 	env := map[string]string{
-		EnvAddr:         "172.25.0.1:8788",
+		EnvAddr:         "192.0.2.10:8788",
 		EnvDataDir:      "/srv/jellymetrics",
 		EnvAllowedHosts: " metrics.lan , jellymetrics.example.test ,, ",
 		EnvLogLevel:     "DEBUG",
@@ -34,7 +34,7 @@ func TestConfigFromEnvValues(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConfigFromEnv: %v", err)
 	}
-	if cfg.Addr != "172.25.0.1:8788" || cfg.DataDir != "/srv/jellymetrics" {
+	if cfg.Addr != "192.0.2.10:8788" || cfg.DataDir != "/srv/jellymetrics" {
 		t.Fatalf("config = %#v", cfg)
 	}
 	if got := strings.Join(cfg.AllowedHosts, "|"); got != "metrics.lan|jellymetrics.example.test" {
@@ -63,7 +63,7 @@ func TestHealthURLFromAddr(t *testing.T) {
 		":8080":           "http://127.0.0.1:8080/healthz",
 		"0.0.0.0:9000":    "http://127.0.0.1:9000/healthz",
 		"127.0.0.1:8080":  "http://127.0.0.1:8080/healthz",
-		"172.25.0.1:7420": "http://172.25.0.1:7420/healthz",
+		"192.0.2.10:7420": "http://192.0.2.10:7420/healthz",
 		"[::]:8080":       "http://127.0.0.1:8080/healthz",
 		"garbage":         "http://127.0.0.1:8080/healthz",
 	}

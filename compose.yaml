@@ -6,7 +6,10 @@
 
 services:
   jellymetrics:
-    image: jellymetrics:local
+    # Default builds the local image; set JELLYMETRICS_IMAGE to a prebuilt tag
+    # (for example ghcr.io/samuelloranger/jellymetrics:latest) and run
+    # `docker compose pull` + `docker compose up -d --no-build`.
+    image: ${JELLYMETRICS_IMAGE:-jellymetrics:local}
     build:
       context: .
       args:
@@ -18,12 +21,19 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     environment:
-      # Comma-separated Host headers the app will answer for. Empty accepts any
-      # syntactically valid Host (loopback is always allowed).
-      JM_ALLOWED_HOSTS: "jellymetrics.local,localhost,127.0.0.1"
-      JM_LOG_LEVEL: "info"
+      # Values come from the shell or a local .env file (see .env.example).
+      TZ: "${TZ:-UTC}"
+      JM_ADDR: "${JM_ADDR:-:8080}"
+      JM_DATA_DIR: "${JM_DATA_DIR:-/data}"
+      # Comma-separated Host headers the app will answer for. An explicitly
+      # empty value accepts any syntactically valid Host (loopback is always
+      # allowed); leaving it unset uses the default below.
+      JM_ALLOWED_HOSTS: "${JM_ALLOWED_HOSTS-jellymetrics.local,localhost,127.0.0.1}"
+      JM_LOG_LEVEL: "${JM_LOG_LEVEL:-info}"
+      # Empty derives the healthcheck URL from JM_ADDR inside the container.
+      JM_HEALTH_URL: "${JM_HEALTH_URL:-}"
     volumes:
-      - jellymetrics-data:/data
+      - jellymetrics-data:${JM_DATA_DIR:-/data}
     security_opt:
       - no-new-privileges:true
     read_only: true
