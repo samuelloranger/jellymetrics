@@ -3,6 +3,8 @@ name: CI
 # Private-repo Actions minutes are limited. Pull requests run the gates once;
 # a merge does not repeat them on main, and the image workflow only builds on
 # release tags or manual dispatch. Docs-only changes skip CI.
+# The container job is a single-arch build without pushing; image.yml publishes
+# the multi-arch image on release tags.
 
 on:
   pull_request:
@@ -66,3 +68,22 @@ jobs:
         run: bun run test
       - name: Production build
         run: bun run build
+
+  image:
+    name: Container build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [go, web]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the image without pushing
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          load: false
+          build-args: |
+            VERSION=ci-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

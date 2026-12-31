@@ -24,10 +24,10 @@ Build with `make image VERSION=1.0.0`; the version is printed in the startup log
 line (`"version"`), and `/healthz` stays the contract's `{"status":"ok"}`.
 
 CI publishes the container to GitHub Container Registry. To keep private-repo
-Actions minutes for releases, pull requests run the Go and frontend gates once
-(`ci.yml`; docs-only changes skip it), merges to `main` run no duplicate CI, and
-only a `v*` tag publishes the image (`image.yml`): `1.2.3`, `1.2`, `:latest`,
-and `:sha-<commit>`. `workflow_dispatch` on a branch publishes a branch and
+Actions minutes for releases, pull requests run the Go and frontend gates plus
+a single-arch no-push container build once (`ci.yml`; docs-only changes skip
+it), merges to `main` run no duplicate CI, and only a `v*` tag publishes the
+multi-arch image (`image.yml`): `1.2.3`, `1.2`, `:latest`, and `:sha-<commit>`. `workflow_dispatch` on a branch publishes a branch and
 `:sha-<commit>` tag for testing without moving `latest`. `latest` tracks the
 newest release, not the tip of `main`, so pin a version tag when you want to
 control the upgrade. Images are multi-arch (`linux/amd64`, `linux/arm64`).
@@ -107,5 +107,7 @@ run fails in seconds with no runner or steps. Either wait for the reset or
 build the image locally on the deploy host, tag it
 `ghcr.io/samuelloranger/jellymetrics:latest` (this only updates the local tag,
 leaving GHCR untouched), back up `/data`, and run
-`docker compose up -d --force-recreate --pull never`. Push the release tag once
-Actions can run again so CI rebuilds and publishes the multi-arch image.
+`docker compose up -d --force-recreate --pull never`. Push the release tag when
+Actions can run again so CI rebuilds and publishes the multi-arch image. If the
+tag run already exists and failed, rerun that Image run
+(`gh run rerun <run-id>`) — re-pushing an existing tag fires nothing.
