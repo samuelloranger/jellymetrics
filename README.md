@@ -78,8 +78,8 @@ docker compose up -d --no-build
 docker compose run --rm jellymetrics setup-code
 ```
 
-If the image is not available to you, build locally with
-`docker compose up -d --build`.
+If the image is not available to you, leave `JELLYMETRICS_IMAGE` unset and
+build locally with `docker compose up -d --build`.
 
 JellyMetrics targets the verified Jellyfin 12.4 contract (auth header,
 activity log, `/Sessions`, catalog, images); see
@@ -97,16 +97,26 @@ activity log, `/Sessions`, catalog, images); see
 
 ## Configuration
 
+Variables read by `compose.yaml` (from the shell or `.env`):
+
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `TZ` | container timezone (`UTC` in the example) | Container timezone; the analytics timezone itself is chosen in `/setup`. |
-| `JM_ADDR` | `:8080` | HTTP listen address. |
-| `JM_DATA_DIR` | `/data` | Persistent data directory (SQLite, secrets, config, backups). |
-| `JM_ALLOWED_HOSTS` | empty in the binary (accepts any syntactically valid Host; loopback always allowed); `jellymetrics.local,localhost,127.0.0.1` in `compose.yaml` | Comma-separated Host allowlist. |
+| `TZ` | `UTC` | Container timezone; the analytics timezone itself is chosen in `/setup`. |
 | `JM_LOG_LEVEL` | `info` | Structured log level: `debug`, `info`, `warn`, `error`. |
-| `JM_HEALTH_URL` | derived from `JM_ADDR` (e.g. `http://127.0.0.1:8080/healthz`) | URL used by the in-binary `healthcheck` command. |
+| `JM_ALLOWED_HOSTS` | `jellymetrics.local,localhost,127.0.0.1` in `compose.yaml`; empty in the binary | Comma-separated Host allowlist. Leave unset for the compose default; set explicitly empty to accept any syntactically valid Host (loopback is always allowed). |
 | `JELLYMETRICS_IMAGE` | `jellymetrics:local` | Image `compose.yaml` runs; set to a prebuilt tag to skip the local build. |
 | `JELLYMETRICS_VERSION` | `dev` | Build arg version label for the local image. |
+
+Binary-only variables (not set by `compose.yaml`; use them when running the
+binary directly). Compose pins the listen address to `:8080` and mounts the
+named volume at `/data`, which is pre-owned by the container's nonroot user —
+overriding those paths in compose breaks the port mapping or volume ownership.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `JM_ADDR` | `:8080` | HTTP listen address. |
+| `JM_DATA_DIR` | `/data` | Persistent data directory (SQLite, secrets, config, backups). |
+| `JM_HEALTH_URL` | derived from `JM_ADDR` (e.g. `http://127.0.0.1:8080/healthz`) | URL used by the in-binary `healthcheck` command. |
 
 See [`.env.example`](.env.example) for a commented starting point.
 

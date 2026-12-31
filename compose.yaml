@@ -20,20 +20,20 @@ services:
     # or Tailscale IP, or drop `ports` entirely and reach it through a proxy.
     ports:
       - "127.0.0.1:8080:8080"
+    # Compose pins the listen address (:8080) and data path (/data) so the
+    # port mapping and the volume's nonroot ownership stay in sync. Set
+    # binary-only variables (JM_ADDR, JM_DATA_DIR, JM_HEALTH_URL) only when
+    # running the binary outside compose.
     environment:
       # Values come from the shell or a local .env file (see .env.example).
       TZ: "${TZ:-UTC}"
-      JM_ADDR: "${JM_ADDR:-:8080}"
-      JM_DATA_DIR: "${JM_DATA_DIR:-/data}"
       # Comma-separated Host headers the app will answer for. An explicitly
       # empty value accepts any syntactically valid Host (loopback is always
       # allowed); leaving it unset uses the default below.
       JM_ALLOWED_HOSTS: "${JM_ALLOWED_HOSTS-jellymetrics.local,localhost,127.0.0.1}"
       JM_LOG_LEVEL: "${JM_LOG_LEVEL:-info}"
-      # Empty derives the healthcheck URL from JM_ADDR inside the container.
-      JM_HEALTH_URL: "${JM_HEALTH_URL:-}"
     volumes:
-      - jellymetrics-data:${JM_DATA_DIR:-/data}
+      - jellymetrics-data:/data
     security_opt:
       - no-new-privileges:true
     read_only: true
