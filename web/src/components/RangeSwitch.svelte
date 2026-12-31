@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { onMount } from 'svelte'
   import { isValidCustom, presetSelection, sameSelection } from '$lib/range'
+  import { prefersReducedMotion } from '$lib/motion'
   import type { Range, RangeSelection } from '$lib/types'
 
   let { value, onchange }: { value: RangeSelection; onchange: (selection: RangeSelection) => void } =
@@ -67,72 +69,147 @@
 
   const customActive = $derived(value.kind === 'custom')
   const customValid = $derived(isValidCustom(draftFrom, draftTo))
-  const buttonClass = (active: boolean) =>
-    active ? 'bg-base-content text-base-100 font-semibold' : 'text-muted'
+
+  // The active pill is a measured element under the buttons so it slides
+  // between tabs instead of popping. On mobile the bar scrolls sideways and
+  // keeps the active tab centered.
+  let track = $state<HTMLDivElement | null>(null)
+  let presetButtons = $state<Array<HTMLButtonElement | undefined>>([])
+  let customButton = $state<HTMLButtonElement | null>(null)
+  let pill = $state({ left: 0, width: 0, ready: false })
+
+  function activeButton(): HTMLButtonElement | undefined {
+    if (customActive) return customButton ?? undefined
+    if (value.kind !== 'preset') return undefined
+    const index = options.findIndex((option) => option.value === value.range)
+    return index >= 0 ? presetButtons[index] : undefined
+  }
+
+  function measure(scroll = false): void {
+    if (!track) return
+    const button = activeButton()
+    if (!button) return
+    pill = { left: button.offsetLeft, width: button.offsetWidth, ready: true }
+    if (scroll && track.scrollWidth > track.clientWidth + 1) {
+      const target = button.offsetLeft + button.offsetWidth / 2 - track.clientWidth / 2
+      const max = track.scrollWidth - track.clientWidth
+      if (typeof track.scrollTo === 'function') {
+        track.scrollTo({
+          left: Math.max(0, Math.min(max, target)),
+          behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        })
+      }
+    }
+  }
+
+  $effect(() => {
+    // Re-measure whenever the active selection changes.
+    value
+    customActive
+    measure(true)
+  })
+
+  onMount(() => {
+    measure()
+    const remeasure = () => measure()
+    let observer: ResizeObserver | undefined
+    if (typeof ResizeObserver === 'function' && track) {
+      observer = new ResizeObserver(remeasure)
+      observer.observe(track)
+    }
+    window.addEventListener('resize', remeasure)
+    if ('fonts' in document) void document.fonts.ready.then(remeasure)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', remeasure)
+    }
+  })
 </script>
 
-<div class="flex flex-wrap items-center gap-2">
+<div class="flex w-full min-w-0 flex-wrap items-center gap-2 md:w-auto">
   <div
-    class="inline-flex w-full items-center gap-0.5 rounded-full bg-surface p-1 md:w-auto"
+    class="w-full min-w-0 rounded-full bg-surface p-1 md:inline-block md:w-auto"
     role="group"
     aria-label="Time period"
   >
-    {#each options as option (option.value)}
+    <div
+      bind:this={track}
+      class="no-scrollbar relative flex w-full min-w-0 items-center gap-0.5 overflow-x-auto overscroll-x-contain md:w-auto md:overflow-visible"
+    >
+      <span
+        class="tab-pill pointer-events-none absolute left-0 top-0 z-0 rounded-full bg-base-content"
+        style={`width: ${pill.width}px; height: ${
+          pill.ready ? '100%' : '0px'
+        }; opacity: ${pill.ready ? 1 : 0}; transform: translateX(${pill.left}px);`}
+        aria-hidden="true"
+      ></span>
+
+      {#each options as option, index (option.value)}
+        {@const active = value.kind === 'preset' && value.range === option.value}
+        <button
+          type="button"
+          bind:this={presetButtons[index]}
+          class="tab-btn relative z-10 min-h-11 shrink-0 rounded-full px-3.5 text-[13px] whitespace-nowrap md:min-h-8"
+          class:text-base-100={active}
+          class:font-semibold={active}
+          class:text-muted={!active}
+          class:hover:text-ink={!active}
+          aria-pressed={active}
+          onclick={() => choosePreset(option.value)}
+        >
+          {option.label}
+        </button>
+      {/each}
       <button
         type="button"
-        class="min-h-11 flex-1 rounded-full px-3 text-[13px] whitespace-nowrap transition-colors md:min-h-8 md:flex-none"
-        class:bg-base-content={value.kind === 'preset' && value.range === option.value}
-        class:text-base-100={value.kind === 'preset' && value.range === option.value}
-        class:font-semibold={value.kind === 'preset' && value.range === option.value}
-        class:text-muted={value.kind === 'preset' && value.range !== option.value}
-        aria-pressed={value.kind === 'preset' && value.range === option.value}
-        onclick={() => choosePreset(option.value)}
+        bind:this={customButton}
+        class="tab-btn relative z-10 min-h-11 shrink-0 rounded-full px-3.5 text-[13px] whitespace-nowrap md:min-h-8"
+        class:text-base-100={customActive}
+        class:font-semibold={customActive}
+        class:text-muted={!customActive}
+        class:hover:text-ink={!customActive}
+        aria-pressed={customActive}
+        aria-expanded={customOpen}
+        onclick={toggleCustom}
       >
-        {option.label}
+        Custom
       </button>
-    {/each}
-    <button
-      type="button"
-      class={`min-h-11 flex-1 rounded-full px-3 text-[13px] transition-colors md:min-h-8 md:flex-none ${buttonClass(customActive)}`}
-      aria-pressed={customActive}
-      aria-expanded={customOpen}
-      onclick={toggleCustom}
-    >
-      Custom
-    </button>
+    </div>
   </div>
 
   {#if customOpen}
-    <form
-      class="flex w-full flex-wrap items-end gap-2 md:w-auto"
-      onsubmit={(event) => {
-        event.preventDefault()
-        applyCustom()
-      }}
-    >
-      <label class="grid gap-1 text-[11px] text-faint">
-        From
-        <input
-          type="date"
-          bind:value={draftFrom}
-          class="min-h-11 rounded-xl border border-rule bg-surface px-3 text-[13px] text-ink md:min-h-9"
-        />
-      </label>
-      <label class="grid gap-1 text-[11px] text-faint">
-        To
-        <input
-          type="date"
-          bind:value={draftTo}
-          class="min-h-11 rounded-xl border border-rule bg-surface px-3 text-[13px] text-ink md:min-h-9"
-        />
-      </label>
-      <button
-        type="submit"
-        class="min-h-11 rounded-full bg-base-content px-4 text-[13px] font-semibold text-base-100 disabled:opacity-50 md:min-h-9"
-        disabled={!customValid}
+    <div class="reveal w-full min-w-0 md:w-auto">
+      <form
+        class="grid w-full grid-cols-2 items-end gap-2 md:flex md:w-auto"
+        onsubmit={(event) => {
+          event.preventDefault()
+          applyCustom()
+        }}
       >
-        Apply
-      </button>
-    </form>
+        <label class="grid min-w-0 gap-1 text-[11px] text-faint">
+          From
+          <input
+            type="date"
+            bind:value={draftFrom}
+            class="min-h-11 w-full min-w-0 rounded-xl border border-rule bg-surface px-3 text-[13px] text-ink md:min-h-9 md:w-auto"
+          />
+        </label>
+        <label class="grid min-w-0 gap-1 text-[11px] text-faint">
+          To
+          <input
+            type="date"
+            bind:value={draftTo}
+            class="min-h-11 w-full min-w-0 rounded-xl border border-rule bg-surface px-3 text-[13px] text-ink md:min-h-9 md:w-auto"
+          />
+        </label>
+        <button
+          type="submit"
+          class="press col-span-2 min-h-11 rounded-full bg-base-content px-4 text-[13px] font-semibold text-base-100 disabled:opacity-50 md:min-h-9"
+          disabled={!customValid}
+        >
+          Apply
+        </button>
+      </form>
+    </div>
   {/if}
 </div>

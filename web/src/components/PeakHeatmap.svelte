@@ -48,7 +48,7 @@
 </script>
 
 <figure class="m-0">
-  <div class="-mx-1 overflow-x-auto px-1">
+  <div class="-mx-1 overflow-x-auto overscroll-x-contain px-1 pb-1">
     <div
       class="min-w-[336px] sm:min-w-[520px]"
       role="img"
@@ -72,8 +72,8 @@
           </span>
           {#each row as count, hour (hour)}
             <span
-              class="aspect-square rounded-[3px]"
-              style={`background-color: ${shade(count)};`}
+              class="heat-cell aspect-square rounded-[3px]"
+              style={`--d: ${weekdayIndex}; background-color: ${shade(count)};`}
               title={`${weekdayLong(weekdayIndex + 1)} ${hourLabel(hour)}: ${formatCount(count)}`}
             ></span>
           {/each}

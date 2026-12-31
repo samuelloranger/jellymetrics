@@ -76,7 +76,7 @@
   const errorCopy = $derived(describeError(failure))
 </script>
 
-<div class="flex flex-col gap-3 md:mt-1 md:flex-row md:items-center md:justify-between">
+<div class="flex min-w-0 flex-col gap-3 md:mt-1 md:flex-row md:items-center md:justify-between">
   <RangeSwitch value={range} onchange={changeRange} />
   <p class="text-[12px] text-faint">Newest first · in-progress watches show their start time</p>
 </div>
@@ -102,7 +102,7 @@
         <div class="mt-4">
           <button
             type="button"
-            class="min-h-11 rounded-full border border-rule px-5 text-[13px] font-semibold text-ink hover:bg-raised disabled:opacity-50"
+            class="press min-h-11 rounded-full border border-rule px-5 text-[13px] font-semibold text-ink hover:bg-raised disabled:opacity-50"
             disabled={loadingMore}
             onclick={() => void loadMore()}
           >

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { formatWatchTime, methodLabel } from '$lib/format'
   import { posterID } from '$lib/posters'
+  import Poster from './Poster.svelte'
   import type { LiveSession } from '$lib/types'
 
   let { sessions }: { sessions: LiveSession[] } = $props()
@@ -36,23 +37,10 @@
       <li
         class="grid grid-cols-[42px_minmax(0,1fr)_auto] items-center gap-[13px] border-t border-rule py-3 first:border-t-0 first:pt-0 last:pb-0"
       >
-        <span
-          class="relative grid h-14 w-[42px] shrink-0 place-items-center overflow-hidden rounded-[7px] bg-raised text-[13px] font-semibold text-muted"
-          aria-hidden="true"
-        >
-          {session.item_name.slice(0, 1).toUpperCase()}
-          <img
-            src={`/api/v1/images/item/${encodeURIComponent(posterID(session))}/primary?maxWidth=480`}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            class="absolute inset-0 size-full object-cover"
-            onerror={(event) => {
-              const image = event.currentTarget as HTMLImageElement
-              image.style.display = 'none'
-            }}
-          />
-        </span>
+        <Poster
+          src={`/api/v1/images/item/${encodeURIComponent(posterID(session))}/primary?maxWidth=480`}
+          name={session.item_name}
+        />
 
         <div class="min-w-0">
           <p class="truncate text-[14px] font-medium text-ink">{session.item_name}</p>
@@ -63,7 +51,7 @@
           {/if}
           {#if progress(session) !== null}
             <div class="mt-2 h-1 overflow-hidden rounded-full bg-rule">
-              <div class="h-full rounded-full bg-accent" style={`width: ${progress(session)}%`}></div>
+              <div class="bar-fill h-full rounded-full bg-accent" style={`width: ${progress(session)}%`}></div>
             </div>
           {/if}
           <p class="mt-1.5 flex flex-wrap items-baseline gap-x-2 text-[11px] text-faint">

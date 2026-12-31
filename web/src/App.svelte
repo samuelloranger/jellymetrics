@@ -34,25 +34,29 @@
 </script>
 
 {#if $route.id === 'setup'}
-  <Setup />
+  <div class="page-enter">
+    <Setup />
+  </div>
 {:else}
   <AppShell setup={$setupStatus}>
-    {#if $route.id === 'overview'}
-      <Overview />
-    {:else if $route.id === 'activity'}
-      <Activity />
-    {:else if $route.id === 'insights'}
-      <Insights />
-    {:else if $route.id === 'catalog'}
-      <Catalog />
-    {:else if $route.id === 'quality'}
-      <Quality />
-    {:else if $route.id === 'settings'}
-      <Settings />
-    {:else if $route.id === 'user'}
-      {#key $routeParam}
-        <User userId={$routeParam ?? ''} />
-      {/key}
-    {/if}
+    {#key `${$route.id}:${$routeParam ?? ''}`}
+      <div class="page-enter">
+        {#if $route.id === 'overview'}
+          <Overview />
+        {:else if $route.id === 'activity'}
+          <Activity />
+        {:else if $route.id === 'insights'}
+          <Insights />
+        {:else if $route.id === 'catalog'}
+          <Catalog />
+        {:else if $route.id === 'quality'}
+          <Quality />
+        {:else if $route.id === 'settings'}
+          <Settings />
+        {:else if $route.id === 'user'}
+          <User userId={$routeParam ?? ''} />
+        {/if}
+      </div>
+    {/key}
   </AppShell>
 {/if}

@@ -26,6 +26,7 @@
   import BarList from '$components/BarList.svelte'
   import DeviceList from '$components/DeviceList.svelte'
   import MethodList from '$components/MethodList.svelte'
+  import Poster from '$components/Poster.svelte'
 
   let range = $state<RangeSelection>(presetSelection('7d'))
   let status = $state<'loading' | 'ready' | 'error'>('loading')
@@ -150,7 +151,7 @@
   }
 </script>
 
-<div class="flex flex-wrap items-center justify-between gap-3">
+<div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
   <p class="text-[12px] text-faint">{selectionLabel(range)}</p>
   <RangeSwitch value={range} onchange={changeRange} />
 </div>
@@ -164,7 +165,7 @@
     <PageState kind="error" title={errorCopy.title} body={errorCopy.body} onretry={() => void load()} />
   </div>
 {:else if podium && peakHours}
-  <div class="mt-4 grid grid-cols-1 gap-[14px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:items-start">
+  <div class="stagger mt-4 grid grid-cols-1 gap-[14px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:items-start">
     <Panel title="Watch podium" description={podiumNote(podium.coverage.watch_time_status)}>
       <PodiumList entries={podium.entries} coverage={podium.coverage} />
       <CoverageNote coverage={podium.coverage} />
@@ -207,30 +208,17 @@
       <ol class="grid">
         {#each topTitles.titles as title (title.id)}
           <li
-            class="grid grid-cols-[42px_minmax(0,1fr)_auto] items-center gap-[13px] border-t border-rule py-3 first:border-t-0 first:pt-0 last:pb-0"
+            class="grid grid-cols-[42px_minmax(0,1fr)] items-center gap-x-[13px] gap-y-1 border-t border-rule py-3 first:border-t-0 first:pt-0 last:pb-0 sm:grid-cols-[42px_minmax(0,1fr)_auto]"
           >
-            <span
-              class="relative grid h-14 w-[42px] shrink-0 place-items-center overflow-hidden rounded-[7px] bg-raised text-[13px] font-semibold text-muted"
-              aria-hidden="true"
-            >
-              {title.name.slice(0, 1).toUpperCase()}
-              <img
-                src={`/api/v1/images/item/${encodeURIComponent(title.id)}/primary?maxWidth=480`}
-                alt=""
-                loading="lazy"
-                decoding="async"
-                class="absolute inset-0 size-full object-cover"
-                onerror={(event) => {
-                  const image = event.currentTarget as HTMLImageElement
-                  image.style.display = 'none'
-                }}
-              />
-            </span>
+            <Poster
+              src={`/api/v1/images/item/${encodeURIComponent(title.id)}/primary?maxWidth=480`}
+              name={title.name}
+            />
             <div class="min-w-0">
               <p class="truncate text-[14px] font-medium text-ink">{title.name}</p>
               <p class="text-[12px] text-muted">{titleKind(title)}</p>
             </div>
-            <span class="shrink-0 text-right text-[12px] text-muted tabular">
+            <span class="col-start-2 text-left text-[12px] text-muted tabular sm:col-start-auto sm:shrink-0 sm:text-right">
               {titleDetail(title)}
             </span>
           </li>
@@ -247,7 +235,7 @@
   </Panel>
   </div>
 
-  <div class="mt-4 grid grid-cols-1 gap-[14px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:items-start">
+  <div class="stagger mt-4 grid grid-cols-1 gap-[14px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:items-start">
     <Panel title="Genre mix" description="Plays per genre in this range.">
       {#if genreFailure}
         <PageState

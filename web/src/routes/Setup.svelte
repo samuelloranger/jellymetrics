@@ -126,7 +126,7 @@
         onretry={() => void checkStatus()}
       />
     {:else if phase === 'complete'}
-      <div class="panel">
+      <div class="panel reveal">
         <h2 class="text-[16px] font-semibold text-ink">This server is already set up</h2>
         <p class="mt-2 text-[13px] leading-relaxed text-muted">
           Setup cannot be run twice from the browser. The server also rejects a bootstrap code once
@@ -146,7 +146,7 @@
         {/if}
       </div>
     {:else if phase === 'required'}
-      <form class="panel space-y-5" onsubmit={submit} novalidate>
+      <form class="panel reveal space-y-5" onsubmit={submit} novalidate>
         {#if formError}
           <div class="rounded-xl bg-raised px-3 py-2 text-[12px] text-ink" role="alert">
             {formError}
@@ -252,7 +252,7 @@
         <div class="pt-1">
           <button
             type="submit"
-            class="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-base-content px-5 text-[14px] font-semibold text-base-100 disabled:opacity-60 sm:w-auto"
+            class="press inline-flex min-h-11 w-full items-center justify-center rounded-full bg-base-content px-5 text-[14px] font-semibold text-base-100 disabled:opacity-60 sm:w-auto"
             disabled={submitting}
           >
             {submitting ? 'Setting up…' : 'Finish setup'}

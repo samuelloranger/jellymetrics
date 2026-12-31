@@ -140,19 +140,20 @@
   })
 </script>
 
-<div class="flex flex-col gap-3 md:mt-1 md:flex-row md:items-center md:justify-between">
+<div class="flex min-w-0 flex-col gap-3 md:mt-1 md:flex-row md:items-center md:justify-between">
   <RangeSwitch value={range} onchange={changeRange} />
   <div class="flex items-center justify-between gap-3 md:justify-end">
     <p class="text-[12px] text-faint">{coverageHint}</p>
     <button
       type="button"
-      class="inline-flex min-h-11 shrink-0 items-center rounded-full bg-base-content px-4 text-[13px] font-semibold text-base-100 disabled:opacity-60 md:min-h-9"
+      class="press inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-base-content px-4 text-[13px] font-semibold text-base-100 disabled:opacity-60 md:min-h-9"
       disabled={status === 'loading'}
       onclick={() => {
         void load()
         void loadLive()
       }}
     >
+      <Icon name="refresh" class={`size-4 ${status === 'loading' ? 'animate-spin' : ''}`} />
       {status === 'loading' ? 'Refreshing…' : 'Refresh'}
     </button>
   </div>
@@ -205,9 +206,10 @@
     />
 
     <div class="grid grid-cols-1 gap-[14px] lg:grid-cols-[minmax(0,1fr)_330px] lg:items-start">
-      <div class="grid min-w-0 gap-[14px]">
+      <div class="stagger grid min-w-0 grid-cols-1 gap-[14px]">
         {#if live.length > 0}
           <Panel
+            live
             title="Watching now"
             description={`${live.length === 1 ? 'One session' : `${live.length} sessions`} from Jellyfin, sampled every 20 seconds`}
           >
@@ -268,7 +270,7 @@
         </Panel>
       </div>
 
-      <div class="grid min-w-0 gap-[14px]">
+      <div class="stagger grid min-w-0 grid-cols-1 gap-[14px]">
         <Panel title="Watch podium" description={podiumNote(data.coverage.watch_time_status)}>
           {#snippet actions()}
             <a
@@ -298,7 +300,7 @@
             href="/quality"
             data-route
             onclick={handleRouteClick}
-            class="mt-4 inline-flex min-h-11 items-center gap-1 rounded-full border border-rule px-4 text-[13px] font-semibold text-ink hover:bg-raised"
+            class="press mt-4 inline-flex min-h-11 items-center gap-1 rounded-full border border-rule px-4 text-[13px] font-semibold text-ink hover:bg-raised"
           >
             Review
             <Icon name="chevron" class="size-4" />

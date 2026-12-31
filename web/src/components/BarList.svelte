@@ -13,7 +13,7 @@
   <p class="text-[13px] text-muted">{empty}</p>
 {:else}
   <ul class="grid gap-3">
-    {#each items as item (item.label)}
+    {#each items as item, index (item.label)}
       <li>
         <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
           <span class="min-w-0 text-[14px] font-medium text-ink">{item.label}</span>
@@ -21,8 +21,8 @@
         </div>
         <div class="mt-1.5 h-[5px] overflow-hidden rounded-full bg-raised" aria-hidden="true">
           <div
-            class="h-full rounded-full bg-accent"
-            style={`width: ${Math.max(4, Math.round((item.value / top) * 100))}%`}
+            class="bar-fill h-full rounded-full bg-accent"
+            style={`width: ${Math.max(4, Math.round((item.value / top) * 100))}%; --i: ${index}`}
           ></div>
         </div>
       </li>
