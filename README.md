@@ -19,22 +19,36 @@ One distroless container, embedded SQLite, no app login, no Postgres, no
 Redis, no Jellyfin plugin. Honest watch-time labels and a read-only quality
 shortlist, built to be installed once and left alone.
 
-## Why another Jellyfin analytics app?
+## Design choices
 
-There are good options in this space. They make different trade-offs:
+JellyMetrics is deliberately small — one server, one household, one container:
 
-| Project | What it is | Pick it if you need |
-| --- | --- | --- |
-| **JellyMetrics** | One distroless container, embedded SQLite, Go + Svelte PWA, no app login (LAN/VPN), coverage-labelled watch time, read-only quality shortlist | The lowest-ops single-server analytics with honest duration semantics |
-| **Jellystat** | MIT, ~2.5k stars; paused while rebuilding v2; Postgres + its own login; weak mobile layout | An established community project and you can run Postgres |
-| **Tracearr** | AGPL, multi-server Plex/Jellyfin/Emby, TimescaleDB + Redis, optional SSE plugin, account-sharing/trust scoring, mobile apps | Multi-server media tracking, account-sharing detection, and native apps |
-| **Streamystats** | Jellyfin-focused, Postgres backend, AI chat and recommendations | AI-driven recommendations and a heavier analytics stack |
-| **Playback Reporting** (Jellyfin plugin) | Raw playback events inside Jellyfin | Raw event logs rather than a dashboard |
+- **One container, one volume.** Embedded SQLite, no Postgres, no Redis, no
+  Jellyfin plugin, no cache to keep in sync.
+- **No app login.** A one-time setup code exchanges the Jellyfin credentials
+  for server-side storage; after that, access is controlled by network
+  placement (LAN, VPN, or an authenticating reverse proxy). No second user
+  account to manage.
+- **Honest numbers over pretty graphs.** Watch time exists only where the
+  session sampler observed it; activity-log plays stay counts. Coverage is
+  always labelled instead of estimated.
+- **A shortlist, not a verdict.** Quality review is read-only, explainable and
+  versioned — it points a human at suspicious files and never writes to
+  Sonarr/Radarr or deletes anything.
+- **Phone first, low maintenance.** A calm PWA that works on a phone at the
+  couch, built to be installed once and left alone.
 
-JellyMetrics is the lowest-ops option: one container and one volume, no
-external database, no cache, no plugin, and no second user account to manage.
-It trades multi-server support, AI features, and trust scoring for a small
-surface that stays up on its own.
+It trades multi-server support, cross-server identity merging, alerting, and AI
+recommendations for a small surface that stays up on its own.
+
+### Alternatives
+
+Need Plex/Emby or multiple servers, account-sharing detection, or AI
+recommendations? [Tracearr](https://github.com/connorgallopo/Tracearr),
+[Jellystat](https://github.com/JellyStat/Jellystat), and
+[Streamystats](https://github.com/fredrikburmester/streamystats) are good
+choices in this space. Pick JellyMetrics when the lowest-ops single-server
+install matters most.
 
 ## Features
 
