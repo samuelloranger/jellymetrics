@@ -15,7 +15,7 @@ import (
 	"github.com/samuelloranger/jellymetrics/internal/quality"
 )
 
-// ReportsService is the range-scoped read surface the Wave 2 routes need.
+// ReportsService is the range-scoped read surface for report routes.
 type ReportsService interface {
 	Overview(ctx context.Context, req analytics.RangeRequest) (analytics.Overview, error)
 	Activity(ctx context.Context, query analytics.ActivityQuery) (analytics.ActivityPage, error)

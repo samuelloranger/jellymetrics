@@ -27,7 +27,7 @@ func TestConfigFromEnvValues(t *testing.T) {
 	env := map[string]string{
 		EnvAddr:         "172.25.0.1:8788",
 		EnvDataDir:      "/srv/jellymetrics",
-		EnvAllowedHosts: " metrics.lan , jellymetrics.samlo.cloud ,, ",
+		EnvAllowedHosts: " metrics.lan , jellymetrics.example.test ,, ",
 		EnvLogLevel:     "DEBUG",
 	}
 	cfg, err := ConfigFromEnv(func(key string) string { return env[key] })
@@ -37,7 +37,7 @@ func TestConfigFromEnvValues(t *testing.T) {
 	if cfg.Addr != "172.25.0.1:8788" || cfg.DataDir != "/srv/jellymetrics" {
 		t.Fatalf("config = %#v", cfg)
 	}
-	if got := strings.Join(cfg.AllowedHosts, "|"); got != "metrics.lan|jellymetrics.samlo.cloud" {
+	if got := strings.Join(cfg.AllowedHosts, "|"); got != "metrics.lan|jellymetrics.example.test" {
 		t.Fatalf("allowed hosts = %q", got)
 	}
 	if cfg.LogLevel != slog.LevelDebug {

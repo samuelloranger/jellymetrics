@@ -96,8 +96,8 @@ function startOfLocalDay(date: Date): number {
  * resume into the last minutes never reads as one either. Credited seconds
  * alone never suffice when a furthest position exists: segment re-watches can
  * sum to the full runtime without the sampler ever seeing the second half.
- * The credited-only path is for imported sessions (JellyGlance) that recorded
- * a duration but no positions.
+ * The credited-only path is for sessions that recorded a duration but no
+ * positions.
  */
 export function isFullWatch(item: ActivityEntry): boolean {
   const runtime = item.runtime_seconds

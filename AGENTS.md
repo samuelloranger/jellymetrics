@@ -1,7 +1,7 @@
 # AGENTS.md
 
-JellyMetrics is a private, LAN/VPN-only Jellyfin analytics app: Go backend,
-SQLite, Svelte frontend, one distroless production container.
+JellyMetrics is a LAN/VPN-only Jellyfin analytics app: Go backend, SQLite,
+Svelte frontend, one distroless production container.
 
 ## Contracts
 
@@ -10,16 +10,17 @@ Read these before changing behavior:
 - `docs/architecture.md` — runtime, trust model, jobs, packaging.
 - `docs/api-contract.md` — HTTP routes and snake_case DTOs.
 - `docs/data-model.md` — SQLite schema and duration semantics.
-- `docs/wave1-contracts.md` — go module and store boundary.
 - `docs/jellyfin-contract.md` — verified Jellyfin 12.4 auth and fields.
 - `docs/analytics-rules.md` — plays, ranges, peak hours, coverage.
 - `docs/quality-rules.md` — versioned read-only quality rules.
 - `docs/screens.md` — per-screen questions, content, and states.
 - `docs/design-system.md` — tokens, shell, components.
 - `docs/deployment.md` — production, backup, restore.
+- `SECURITY.md` — vulnerability reporting and deployment security.
+- `CONTRIBUTING.md` — development workflow and contribution guidance.
 
-Contract changes belong to the orchestrator. Do not invent a second store
-interface or incompatible DTOs.
+Update the relevant contract docs alongside behavior changes. Do not invent a
+second store interface or incompatible DTOs.
 
 ## Commands
 
@@ -42,7 +43,7 @@ manager. Use Go 1.27.4.
 - Never send the Jellyfin API key to the browser, logs, fixtures, or API responses.
 - Activity-log plays with no observed session have no duration. Never infer
   duration by pairing playback start/stop rows; observed seconds attach only
-  from a sampler/JellyGlance session matched to the start.
+  from a sampler session matched to the start.
 - Observed watch time credits only valid consecutive session samples.
 - All Jellyfin users are included, including hidden users.
 - The service worker never caches `/api/*`.

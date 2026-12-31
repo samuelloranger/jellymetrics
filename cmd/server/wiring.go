@@ -183,8 +183,8 @@ func (w *ingestionWiring) Stop() {
 	}
 }
 
-// Service returns the running ingestion service, or nil before setup. Wave 2
-// uses it for the manual sync action.
+// Service returns the running ingestion service, or nil before setup. The
+// manual sync action uses it.
 func (w *ingestionWiring) Service() *ingest.Service {
 	w.mu.Lock()
 	defer w.mu.Unlock()

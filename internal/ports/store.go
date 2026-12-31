@@ -88,8 +88,8 @@ type JobRun struct {
 	Error      string
 }
 
-// Store is the Wave 1 persistence boundary shared by the backend foundation
-// and ingestion lanes. Implementations live in internal/store.
+// Store is the persistence boundary shared across the application.
+// Implementations live in internal/store.
 type Store interface {
 	GetSetting(ctx context.Context, key string) (string, error)
 	SetSetting(ctx context.Context, key, value string) error

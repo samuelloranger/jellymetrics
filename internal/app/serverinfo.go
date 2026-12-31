@@ -12,9 +12,9 @@ type ServerInfo struct {
 }
 
 // ServerInfoClient verifies one Jellyfin base URL and API key. The real
-// implementation lives in internal/jellyfin (ingestion lane) and is injected at
-// integration; this package only owns the interface so setup can be tested
-// without a live server.
+// implementation lives in internal/jellyfin and is injected during wiring;
+// this package only owns the interface so setup can be tested without a live
+// server.
 type ServerInfoClient interface {
 	ServerInfo(ctx context.Context) (ServerInfo, error)
 }

@@ -39,8 +39,6 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runHealthcheck(rest, stdout, stderr)
 	case "setup-code":
 		return runSetupCode(rest, stdout, stderr)
-	case "import-jellyglance":
-		return runImportJellyGlance(rest, os.Stdin, stdout, stderr)
 	case "version", "-version", "--version":
 		fmt.Fprintln(stdout, version)
 		return nil
@@ -62,9 +60,6 @@ Usage:
   jellymetrics setup-code     print the one-time bootstrap code
   jellymetrics setup-code -rotate
                               replace the bootstrap code
-  jellymetrics import-jellyglance --file -
-                              one-time import of JellyGlance watch time from
-                              the JSON export on stdin (--dry-run to check)
   jellymetrics version        print the build version
 
 Environment:
